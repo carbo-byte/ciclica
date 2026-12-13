@@ -5,10 +5,12 @@ import { predictions, deviceCycles, devicePhaseOn, upcomingEvents, pillStatus } 
 import { dayKey, todayKey, MONTHS, WD_SHORT, fromKey, fmtDay, fmtTime, diffDays } from './dates.js';
 import { openDay, openEvent, remindEvent, eventLabel, FLOW_LABEL } from './log.js';
 import { METHODS, eventName } from './methods.js';
-import { icon, EVENT_ICON } from './icons.js';
+import { icon, EVENT_ICON, MOOD_ICON, SYMPTOM_ICON } from './icons.js';
 
 let month = null;
 let selected = null;
+let slide = '';
+const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 
 // Apre il calendario su un giorno preciso (dalla schermata Oggi)
 export function selectDay(key) {
@@ -74,8 +76,13 @@ export function renderCalendar() {
       const evs = evByDay[k] || [];
       for (const e of evs.slice(0, 2)) marks.push(h('i', { class: 'mk ' + (e.planned && new Date(e.at) > new Date() ? 'planned' : e.type === 'remove' ? 'rem' : e.type === 'out' ? 'warn' : 'method') }));
       if (!evs.length && (p.planned || []).length) marks.push(h('i', { class: 'mk planned', style: { opacity: '.55' } }));
-      if (m.kind === 'pill' && pills.has(k)) marks.push(h('i', { class: 'mk method', style: { width: '5px', height: '5px' } }));
-      if ((log.symptoms && log.symptoms.length) || log.note || log.moods?.length) marks.push(h('i', { class: 'mk log' }));
+      // simboli del diario
+      const ics = [];
+      if (log.sex) ics.push(icon('heartFill', 's-sex'));
+      if (log.moods?.length) ics.push(icon(MOOD_ICON[log.moods[0]] || 'smile', 's-mood'));
+      if (log.symptoms?.length || log.pain) ics.push(icon('boltFill', 's-sym'));
+      if (m.kind === 'pill' && pills.has(k)) ics.push(icon('check', 's-pill'));
+      if (log.note && ics.length < 3) ics.push(icon('noteFill', 's-note'));
 
       const cls = ['cal-day'];
       if (d.getMonth() !== month.getMonth()) cls.push('other');
@@ -91,11 +98,12 @@ export function renderCalendar() {
       }
       cells.push(h('button', { class: cls.join(' '), onclick: () => { selected = k; draw(); }, 'aria-label': k },
         h('span', { class: numCls.filter(Boolean).join(' ') }, d.getDate()),
-        h('span', { class: 'cal-marks' }, marks)));
+        h('span', { class: 'cal-marks' }, marks),
+        h('span', { class: 'cal-ic' }, ics.slice(0, 3))));
     }
 
-    const nav = (n) => { month = new Date(month.getFullYear(), month.getMonth() + n, 1); draw(); };
-    const grid = h('div', { class: 'cal-grid' }, WD_SHORT.map((w) => h('div', { class: 'cal-wd' }, w)), cells);
+    const nav = (n) => { month = new Date(month.getFullYear(), month.getMonth() + n, 1); slide = n > 0 ? 'next' : 'prev'; draw(); };
+    const grid = h('div', { class: 'cal-grid ' + slide }, WD_SHORT.map((w) => h('div', { class: 'cal-wd' }, w)), cells);
     let sx = null;
     grid.addEventListener('touchstart', (e) => { sx = e.touches[0].clientX; }, { passive: true });
     grid.addEventListener('touchend', (e) => { if (sx === null) return; const dx = e.changedTouches[0].clientX - sx; if (Math.abs(dx) > 60) nav(dx < 0 ? 1 : -1); sx = null; });
@@ -103,6 +111,7 @@ export function renderCalendar() {
     const isCurrent = month.getMonth() === now.getMonth() && month.getFullYear() === now.getFullYear();
 
     const L = (sw, text) => h('span', {}, sw, text);
+    const sl = slide; slide = '';
     return h('div', {},
       h('div', { class: 'cal-head' },
         h('h1', {}, MONTHS[month.getMonth()], ' ', h('span', { class: 'yr' }, month.getFullYear())),
@@ -116,7 +125,10 @@ export function renderCalendar() {
         L(h('i', { class: 'sw', style: { boxShadow: 'inset 0 0 0 2px var(--period)' } }), 'Previsto'),
         isDevice ? L(h('i', { class: 'sw', style: { background: 'var(--method-soft)', borderRadius: '4px' } }), m.item === 'anello' ? 'Anello inserito' : 'Cerotto applicato') : null,
         m.kind !== 'none' ? L(h('i', { class: 'mk planned' }), 'Pianificato') : null,
-        m.kind === 'none' && s.settings.showFertile ? L(h('i', { class: 'sw', style: { background: 'var(--fertile-soft)' } }), 'Fertile') : null),
+        m.kind === 'none' && s.settings.showFertile ? L(h('i', { class: 'sw', style: { background: 'var(--fertile-soft)' } }), 'Fertile') : null,
+        L(h('span', { class: 'cal-ic' }, icon('heartFill', 's-sex')), 'Rapporto'),
+        L(h('span', { class: 'cal-ic' }, icon('smile', 's-mood')), 'Umore'),
+        L(h('span', { class: 'cal-ic' }, icon('boltFill', 's-sym')), 'Sintomi')),
       dayPanel(s, selected, { preds, upcoming, cycles, onChange: draw }),
     );
   }
@@ -180,11 +192,12 @@ function dayPanel(s, key, { preds, upcoming, cycles, onChange }) {
 
   // diario
   const bits = [];
-  if (log.flow && log.flow !== 'none') bits.push(FLOW_LABEL[log.flow]);
-  for (const x of [...(log.symptoms || []), ...(log.moods || [])]) bits.push(x);
-  if (log.pain) bits.push(`Dolore ${log.pain}/10`);
-  if (log.meds?.length) bits.push(...log.meds);
-  if (log.sex) bits.push(log.sex === 'protected' ? 'Rapporto protetto' : 'Rapporto non protetto');
+  const T = (cls, ic, t) => h('span', { class: 'tag ' + cls }, icon(ic), t);
+  for (const x of log.moods || []) bits.push(T('mood-t', MOOD_ICON[x] || 'smile', x));
+  for (const x of log.symptoms || []) bits.push(T('sym-t', SYMPTOM_ICON[x] || 'bolt', x));
+  if (log.pain) bits.push(T('sym-t', 'gauge', `Dolore ${log.pain}/10`));
+  if (log.sex) bits.push(T('sex-t', log.sex === 'protected' ? 'shield' : 'heart', log.sex === 'protected' ? 'Rapporto protetto' : 'Rapporto non protetto'));
+  for (const x of log.meds || []) bits.push(T('med-t', 'med', x));
 
   const label = key === today ? 'Oggi' : fmtDay(key);
   return h('div', { class: 'card daypanel' },
@@ -193,10 +206,10 @@ function dayPanel(s, key, { preds, upcoming, cycles, onChange }) {
     m.kind !== 'none' ? h('div', {}, rows.length ? rows : h('p', { class: 'empty' }, isFuture ? 'Nessun evento pianificato.' : 'Nessun evento del metodo.')) : null,
     bits.length ? h('div', { style: { marginTop: '12px' } },
       h('div', { class: 'eyebrow', style: { marginBottom: '8px' } }, 'Diario'),
-      h('div', { class: 'loglines' }, bits.map((b) => h('span', { class: 'tag' }, b))),
+      h('div', { class: 'loglines' }, bits),
       log.note ? h('p', { class: 'muted small', style: { marginTop: '8px' } }, log.note) : null) : null,
     h('div', { class: 'actions' + (m.kind === 'none' || isFuture ? ' one' : '') },
-      m.kind !== 'none' ? h('button', { class: 'btn method', onclick: () => openEvent({ key, onDone: onChange }) }, icon(isFuture ? 'calendar' : 'plus'), isFuture ? 'Pianifica evento' : 'Evento metodo') : null,
-      !isFuture ? h('button', { class: 'btn secondary', onclick: () => openDay(key, { onSaved: onChange }) }, icon('drop'), bits.length ? 'Modifica diario' : 'Ciclo e sintomi') : null),
+      m.kind !== 'none' ? h('button', { class: 'btn method', onclick: () => openEvent({ key, onDone: onChange }) }, icon(isFuture ? 'calendar' : 'plus'), isFuture ? 'Pianifica evento' : (m.item ? cap(m.item) : m.kind === 'pill' ? 'Pillola' : 'Evento')) : null,
+      !isFuture ? h('button', { class: 'btn secondary', onclick: () => openDay(key, { onSaved: onChange }) }, icon('drop'), 'Diario') : null),
   );
 }

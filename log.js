@@ -4,7 +4,7 @@ import { h, sheet, sheetHead, toast, confirmSheet, haptic } from './ui.js';
 import { fmtDay, fmtTime, dayKey, fromKey, todayKey, withTime } from './dates.js';
 import { METHODS, eventTypes, eventName, cfgOf } from './methods.js';
 import { reminderPlan, openIcs, openEventsIcs } from './ics.js';
-import { icon, EVENT_ICON } from './icons.js';
+import { icon, EVENT_ICON, SYMPTOM_ICON, MOOD_ICON } from './icons.js';
 
 export const FLOWS = [
   { id: 'none', label: 'Niente', drops: 0 },
@@ -37,11 +37,25 @@ function drops(n) {
   return h('div', { class: 'drops' }, Array.from({ length: n }, () => icon('dropFill', 'xs')));
 }
 
-function toggleChips(list, selected, onToggle) {
-  return h('div', { class: 'chips' }, list.map((label) => h('button', {
-    class: 'chip', 'aria-pressed': String(selected.includes(label)),
-    onclick: (e) => { haptic(); const on = e.currentTarget.getAttribute('aria-pressed') !== 'true'; e.currentTarget.setAttribute('aria-pressed', String(on)); onToggle(label, on); },
-  }, label)));
+// Griglia di scelte con icona (sintomi, umori, farmaci, rapporti)
+function iconGrid(list, selected, { kind, iconOf, multi = true, onChange }) {
+  const box = h('div', { class: 'symgrid' });
+  for (const it of list) {
+    const id = typeof it === 'string' ? it : it.id;
+    const label = typeof it === 'string' ? it : it.label;
+    const isOn = () => (multi ? selected.includes(id) : selected[0] === id);
+    box.append(h('button', {
+      class: 'sym ' + kind, 'aria-pressed': String(isOn()),
+      onclick: (e) => {
+        haptic();
+        if (multi) { const i = selected.indexOf(id); if (i >= 0) selected.splice(i, 1); else selected.push(id); }
+        else { const was = selected[0] === id; selected.length = 0; if (!was) selected.push(id); box.querySelectorAll('.sym').forEach((x) => x.setAttribute('aria-pressed', 'false')); }
+        e.currentTarget.setAttribute('aria-pressed', String(isOn()));
+        onChange && onChange();
+      },
+    }, icon(iconOf(id), ''), label));
+  }
+  return box;
 }
 
 function radio(box, btn) {
@@ -49,14 +63,17 @@ function radio(box, btn) {
   btn.setAttribute('aria-pressed', 'true');
 }
 
+const SEX_OPTS = [{ id: 'protected', label: 'Protetto' }, { id: 'unprotected', label: 'Non protetto' }];
+
 // ---------------- Diario della giornata ----------------
 export function openDay(key = todayKey(), { onSaved } = {}) {
   const st = store.get();
   const d = structuredClone(store.getDay(key));
   d.symptoms = d.symptoms || []; d.moods = d.moods || []; d.meds = d.meds || [];
-  const symptomList = [...SYMPTOMS, ...st.customSymptoms.filter((s) => !SYMPTOMS.includes(s))];
+  const base = SYMPTOMS.filter((x) => x !== 'Fastidio anello' || st.settings.method === 'ring');
+  const symptomList = [...base, ...st.customSymptoms.filter((x) => !SYMPTOMS.includes(x))];
   const isToday = key === todayKey();
-  const toggleIn = (arr, label, on) => { const i = arr.indexOf(label); if (on && i < 0) arr.push(label); if (!on && i >= 0) arr.splice(i, 1); };
+  const sexSel = d.sex ? [d.sex] : [];
 
   sheet((s) => {
     const flowBox = h('div', { class: 'flowpick' }, FLOWS.map((f) => h('button', {
@@ -69,46 +86,42 @@ export function openDay(key = todayKey(), { onSaved } = {}) {
       onclick: (e) => { haptic(); d.pain = i; radio(painBox, e.currentTarget); },
     }, i)));
 
-    const sexBox = h('div', { class: 'seg-ctl' }, SEX.map((x) => h('button', {
-      'aria-pressed': String((d.sex || '') === x.id),
-      onclick: (e) => { d.sex = x.id; radio(sexBox, e.currentTarget); },
-    }, x.label)));
-
-    const symBox = toggleChips(symptomList, d.symptoms, (l, on) => toggleIn(d.symptoms, l, on));
-    symBox.append(h('button', { class: 'chip add', onclick: () => {
+    const symBox = iconGrid(symptomList, d.symptoms, { kind: 'symptom', iconOf: (x) => SYMPTOM_ICON[x] || 'bolt' });
+    symBox.append(h('button', { class: 'sym', onclick: () => {
       const name = (prompt('Nuovo sintomo') || '').trim();
       if (!name) return;
       store.update((x) => { if (!x.customSymptoms.includes(name)) x.customSymptoms.push(name); });
       if (!d.symptoms.includes(name)) d.symptoms.push(name);
-      symBox.insertBefore(h('button', { class: 'chip', 'aria-pressed': 'true', onclick: (e) => { const on = e.currentTarget.getAttribute('aria-pressed') !== 'true'; e.currentTarget.setAttribute('aria-pressed', String(on)); toggleIn(d.symptoms, name, on); } }, name), symBox.lastChild);
-    } }, icon('plus', 'xs'), 'Altro'));
+      s.close(); setTimeout(() => openDay(key, { onSaved }), 300);
+      store.setDay(key, { ...d });
+    } }, icon('plus'), 'Altro'));
 
-    const note = h('textarea', { rows: 3, placeholder: 'Note' });
+    const note = h('textarea', { rows: 3, placeholder: 'Scrivi qualcosa…' });
     note.value = d.note || '';
-
 
     const save = () => {
       d.note = note.value.trim();
+      d.sex = sexSel[0] || '';
       if (!d.sex) delete d.sex;
       if (!d.pain) delete d.pain;
       store.setDay(key, d);
       s.close();
-      toast('Salvato');
+      toast('Salvato', 'checkCircle');
       onSaved && onSaved();
     };
 
-    const sub = (ic, t) => h('div', { class: 'sub row', style: { gap: '8px' } }, icon(ic, 'xs'), t);
+    const sub = (ic, t, color) => h('div', { class: 'sub', style: color ? { color } : null }, icon(ic), t);
     return h('div', {},
-      sheetHead(isToday ? 'Oggi' : fmtDay(key), s.close, h('button', { class: 'btn small', onclick: save }, 'Salva')),
-      sub('drop', 'Sanguinamento'), flowBox,
-      sub('wave', 'Sintomi'), symBox,
-      sub('smile', 'Umore'), toggleChips(MOODS, d.moods, (l, on) => toggleIn(d.moods, l, on)),
-      sub('alert', 'Dolore'), painBox,
-      sub('med', 'Antidolorifici'), toggleChips(MEDS, d.meds, (l, on) => toggleIn(d.meds, l, on)),
-      sub('heart', 'Rapporti'), sexBox,
+      sheetHead(isToday ? 'Oggi' : fmtDay(key), s.close),
+      sub('drop', 'Ciclo', 'var(--period)'), flowBox,
+      sub('smile', 'Umore', '#B9681B'), iconGrid(MOODS, d.moods, { kind: 'mood', iconOf: (x) => MOOD_ICON[x] }),
+      sub('bolt', 'Sintomi', 'var(--fertile)'), symBox,
+      sub('heart', 'Rapporti', 'var(--brand)'), iconGrid(SEX_OPTS, sexSel, { kind: 'sexo', multi: false, iconOf: (x) => (x === 'protected' ? 'shield' : 'heart') }),
+      sub('gauge', 'Dolore'), painBox,
+      sub('med', 'Farmaci', 'var(--method)'), iconGrid(MEDS, d.meds, { kind: 'medi', iconOf: () => 'med' }),
       sub('note', 'Note'), note,
-      h('div', { style: { height: '16px' } }),
-      h('button', { class: 'btn', onclick: save }, 'Salva'),
+      h('div', { style: { height: '18px' } }),
+      h('button', { class: 'btn', onclick: save }, icon('check'), 'Salva'),
     );
   });
 }

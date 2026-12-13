@@ -286,7 +286,13 @@ export function statPrediction(state, now = new Date()) {
     const n = diffDays(eps[i - 1].start, eps[i].start);
     if (n >= 15 && n <= 90) lengths.push(n);
   }
-  const recent = lengths.slice(-12);
+  // ultimi 12 cicli; con almeno 4 si scartano i valori anomali (es. un ciclo saltato o uno doppio)
+  let recent = lengths.slice(-12);
+  if (recent.length >= 4) {
+    const md = median(recent); const dv = Math.max(4, 3 * 1.4826 * mad(recent));
+    const kept = recent.filter((x) => Math.abs(x - md) <= dv);
+    if (kept.length >= 3) recent = kept;
+  }
   const plen = eps.slice(-12).map((e) => e.length).filter((n) => n <= 12);
   const periodLength = plen.length ? Math.round(median(plen)) : 5;
   let centre; let half; let spread; let basis;

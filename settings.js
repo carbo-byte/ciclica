@@ -57,6 +57,11 @@ export function renderSettings() {
       item({ t: 'Giorni di pausa', right: numberInput(cfg.breakDays, 0, 7, (n) => setCfg('breakDays', n ?? 7)) }),
       item({ t: 'Limite fuori (ore)', right: numberInput(cfg.outLimitHours, 1, 48, (n) => setCfg('outLimitHours', n || m.defaults.outLimitHours)) }));
   } else if (m.kind === 'pill') {
+    const ptype = cfg.breakDays > 0 ? 'combined' : cfg.lateHours <= 3 ? 'pop' : 'deso';
+    methodRows.push(item({ t: 'Tipo', right: select([['combined', 'Combinata'], ['deso', 'Desogestrel'], ['pop', 'Minipillola 3 ore']], ptype, (v) => {
+      const presets = { combined: { activeDays: 21, breakDays: 7, lateHours: 12 }, deso: { activeDays: 28, breakDays: 0, lateHours: 12 }, pop: { activeDays: 28, breakDays: 0, lateHours: 3 } };
+      set((x) => { x.settings.methods.pill = { ...(x.settings.methods.pill || {}), ...presets[v] }; }, 'Salvato'); rerender();
+    }) }));
     methodRows.push(
       item({ t: 'Giorni di pillola', right: numberInput(cfg.activeDays, 1, 365, (n) => setCfg('activeDays', n || 21)) }),
       item({ t: 'Giorni di pausa', right: numberInput(cfg.breakDays, 0, 7, (n) => setCfg('breakDays', n ?? 7)) }),
@@ -67,6 +72,7 @@ export function renderSettings() {
       ? item({ t: 'Durata (anni)', right: numberInput(Math.round(cfg.everyDays / 365), 1, 12, (n) => setCfg('everyDays', (n || 5) * 365)) })
       : item({ t: 'Ogni (settimane)', right: numberInput(Math.round(cfg.everyDays / 7), 1, 26, (n) => setCfg('everyDays', (n || 12) * 7)) }));
   }
+  methodRows.push(item({ ic: 'book', tone: 'fertile', t: 'Guida al metodo', s: 'Cosa fare se…, segnali d\'allarme', onclick: () => import('./app.js').then((x) => x.openGuide()) }));
   if (m.items) methodRows.push(item({ t: `${m.items[0].toUpperCase() + m.items.slice(1)} rimasti`, right: numberInput(st.settings.supply[id], 0, 30, (n) => set((s) => { s.settings.supply[id] = n; })) }));
   if (m.kind !== 'none') { const n = st.events.filter((e) => e.method === id && e.type !== 'pill').length; methodRows.push(item({ ic: 'table', t: 'Storico', s: n === 1 ? '1 evento' : `${n} eventi`, onclick: eventsSheet })); }
 

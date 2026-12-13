@@ -31,9 +31,10 @@ export function svg(markup, cls = '') {
 }
 
 let toastTimer;
-export function toast(msg, ms = 2400) {
+export function toast(msg, ic = null, ms = 2400) {
   const t = document.getElementById('toast');
   t.textContent = msg;
+  if (ic) import('./icons.js').then((m) => t.prepend(m.icon(ic)));
   t.classList.add('show');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.classList.remove('show'), ms);

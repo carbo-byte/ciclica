@@ -4,60 +4,67 @@
    Colori semantici: ciclo (rosa), metodo (verde acqua), fertilità (indaco), avviso (ambra)
    ========================================================================= */
 :root {
-  --bg: #F6F2F0;
+  /* Palette "Petalo": crema rosata, rosa corallo, menta, lavanda, pesca */
+  --bg: #FFF7F5;
   --surface: #FFFFFF;
-  --surface-2: #F1EAE7;
-  --surface-3: #E9E0DC;
-  --text: #22181D;
-  --text-2: #6E6067;
-  --text-3: #A0939A;
-  --line: rgba(60, 30, 40, .09);
+  --surface-2: #FCEFF0;
+  --surface-3: #F6E1E4;
+  --text: #2E1A25;
+  --text-2: #7D6672;
+  --text-3: #B59EAA;
+  --line: rgba(120, 40, 70, .08);
 
-  --brand: #7A2E52;
-  --brand-soft: #F2E4EB;
+  --brand: #E0577F;
+  --brand-soft: #FDE7EE;
   --on-brand: #FFFFFF;
 
-  --period: #E0485F;
-  --period-soft: #FBE3E6;
-  --period-mid: #F2A3AE;
-  --method: #1F8A84;
-  --method-soft: #DCF0EE;
-  --fertile: #5B6BD6;
-  --fertile-soft: #E7E9FB;
-  --warn: #C27A12;
-  --warn-soft: #FBF0DC;
-  --danger: #B3261E;
-  --danger-soft: #FBE1DF;
-  --ok: #2E7D4F;
+  --period: #F2546F;
+  --period-soft: #FFE4E9;
+  --period-mid: #F9AAB8;
+  --method: #36B39C;
+  --method-soft: #DBF4EE;
+  --fertile: #8B78EE;
+  --fertile-soft: #EEEAFE;
+  --warn: #EF9441;
+  --warn-soft: #FFF0E1;
+  --danger: #D8394C;
+  --danger-soft: #FDE2E4;
+  --ok: #2E9C6F;
+  --sex: #E0577F;
+  --mood: #F0A93B;
+  --symptom: #8B78EE;
 
-  --r-lg: 24px;
-  --r-md: 16px;
+  --r-lg: 26px;
+  --r-md: 18px;
   --r-sm: 12px;
-  --shadow: 0 1px 2px rgba(50, 20, 30, .04), 0 8px 24px rgba(50, 20, 30, .06);
-  --tabs-h: 62px;
+  --shadow: 0 1px 2px rgba(120, 40, 70, .05), 0 10px 28px rgba(120, 40, 70, .08);
+  --tabs-h: 64px;
   --safe-b: env(safe-area-inset-bottom, 0px);
   --safe-t: env(safe-area-inset-top, 0px);
+  --round: ui-rounded, "SF Pro Rounded", "Nunito", -apple-system, system-ui, sans-serif;
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  --spring: cubic-bezier(.34, 1.56, .64, 1);
   color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #131012; --surface: #1E191C; --surface-2: #29222600; --surface-2: #2A2327; --surface-3: #352C31;
-    --text: #F4ECEF; --text-2: #B3A5AC; --text-3: #7E7177; --line: rgba(255, 255, 255, .08);
-    --brand: #E48DB4; --brand-soft: #3A2330; --on-brand: #1E0E16;
-    --period: #F26B80; --period-soft: #3D1E25; --period-mid: #8E3F4C;
-    --method: #5CC6BE; --method-soft: #17322F; --fertile: #9BA7F2; --fertile-soft: #252946;
-    --warn: #EDB25C; --warn-soft: #3A2C17; --danger: #FF8A80; --danger-soft: #3E1C1A; --ok: #6FCF97;
+    --bg: #17111A; --surface: #221A25; --surface-2: #2C2230; --surface-3: #3A2D3E;
+    --text: #F7EDF2; --text-2: #BBA8B3; --text-3: #85727D; --line: rgba(255, 255, 255, .07);
+    --brand: #FF8AAE; --brand-soft: #43243A; --on-brand: #2A0D1C;
+    --period: #FF7088; --period-soft: #47222C; --period-mid: #96455A;
+    --method: #5FD6BF; --method-soft: #173A35; --fertile: #ADA0FF; --fertile-soft: #2C2850;
+    --warn: #FFB067; --warn-soft: #43301B; --danger: #FF8A8A; --danger-soft: #45201F; --ok: #6FD6A0;
     --shadow: none; color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
-  --bg: #131012; --surface: #1E191C; --surface-2: #2A2327; --surface-3: #352C31;
-  --text: #F4ECEF; --text-2: #B3A5AC; --text-3: #7E7177; --line: rgba(255, 255, 255, .08);
-  --brand: #E48DB4; --brand-soft: #3A2330; --on-brand: #1E0E16;
-  --period: #F26B80; --period-soft: #3D1E25; --period-mid: #8E3F4C;
-  --method: #5CC6BE; --method-soft: #17322F; --fertile: #9BA7F2; --fertile-soft: #252946;
-  --warn: #EDB25C; --warn-soft: #3A2C17; --danger: #FF8A80; --danger-soft: #3E1C1A; --ok: #6FCF97;
+  --bg: #17111A; --surface: #221A25; --surface-2: #2C2230; --surface-3: #3A2D3E;
+  --text: #F7EDF2; --text-2: #BBA8B3; --text-3: #85727D; --line: rgba(255, 255, 255, .07);
+  --brand: #FF8AAE; --brand-soft: #43243A; --on-brand: #2A0D1C;
+  --period: #FF7088; --period-soft: #47222C; --period-mid: #96455A;
+  --method: #5FD6BF; --method-soft: #173A35; --fertile: #ADA0FF; --fertile-soft: #2C2850;
+  --warn: #FFB067; --warn-soft: #43301B; --danger: #FF8A8A; --danger-soft: #45201F; --ok: #6FD6A0;
   --shadow: none; color-scheme: dark;
 }
 
@@ -74,6 +81,8 @@ h1, h2, h3, p { margin: 0; }
 /* ---------- Icone ---------- */
 .ic { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 .ic .f { fill: currentColor; stroke: none; }
+.ic .d { fill: currentColor; opacity: .18; stroke: none; }
+.ic .hole { fill: none; }
 .ic.sm { width: 18px; height: 18px; }
 .ic.xs { width: 15px; height: 15px; }
 .ic.lg { width: 28px; height: 28px; }
@@ -353,3 +362,85 @@ table.t tr:last-child td { border-bottom: 0; }
 .item .chev .ic { width: 18px; height: 18px; }
 .sub.row .ic { color: var(--text-3); }
 .drops.faint { color: var(--text-3); }
+
+/* =========================================================================
+   Tipografia arrotondata e animazioni
+   ========================================================================= */
+.title, .hero-msg, .cal-head h1, .h2, .section h2, .daypanel .head h2, .sheet-head h2, .onb h1, .stat .v, .card h3 { font-family: var(--round); }
+.title { font-size: 34px; }
+.hero-msg { font-size: 30px; }
+
+@keyframes rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes pop { 0% { transform: scale(1); } 40% { transform: scale(1.12); } 100% { transform: scale(1); } }
+@keyframes popIn { from { opacity: 0; transform: scale(.4); } to { opacity: 1; transform: scale(1); } }
+@keyframes seg { from { opacity: 0; } to { opacity: 1; } }
+@keyframes pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.18); } }
+@keyframes slideL { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: none; } }
+@keyframes slideR { from { opacity: 0; transform: translateX(-28px); } to { opacity: 1; transform: none; } }
+@keyframes float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+
+#view.enter > div > * { animation: rise .5s var(--ease) both; }
+#view.enter > div > *:nth-child(2) { animation-delay: .04s; }
+#view.enter > div > *:nth-child(3) { animation-delay: .08s; }
+#view.enter > div > *:nth-child(4) { animation-delay: .12s; }
+#view.enter > div > *:nth-child(5) { animation-delay: .16s; }
+#view.enter > div > *:nth-child(6) { animation-delay: .2s; }
+#view.enter > div > *:nth-child(n+7) { animation-delay: .24s; }
+.cyclering path { animation: seg .35s ease both; }
+.cyclering .marker { transform-box: fill-box; transform-origin: center; animation: popIn .5s var(--spring) .55s both, pulse 2.6s ease-in-out 1.2s infinite; }
+.cyclering .center { animation: fade .6s ease .15s both; }
+.chip[aria-pressed="true"], .sym[aria-pressed="true"], .flowpick button[aria-pressed="true"], .typebtn[aria-pressed="true"] { animation: pop .3s var(--spring); }
+.btn:active, .chip:active, .sym:active, .wd:active, .cal-day:active, .tile:active, .item:active { transform: scale(.96); }
+.btn, .chip, .sym, .wd, .cal-day, .item { transition: transform .15s var(--spring), background .2s, box-shadow .2s; }
+.cal-grid.next { animation: slideL .32s var(--ease); }
+.cal-grid.prev { animation: slideR .32s var(--ease); }
+.daypanel { animation: rise .35s var(--ease); }
+.badge.float .ic { animation: float 3s ease-in-out infinite; }
+#toast .ic { width: 18px; height: 18px; vertical-align: -4px; margin-right: 6px; animation: popIn .35s var(--spring); }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* =========================================================================
+   Diario: griglia di sintomi e umori con icone
+   ========================================================================= */
+.symgrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.sym { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 2px 8px; border-radius: 18px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); font-size: 11.5px; font-weight: 600; color: var(--text-2); text-align: center; line-height: 1.15; min-width: 0; }
+.sym .ic { width: 30px; height: 30px; color: var(--text-3); }
+.sym.symptom[aria-pressed="true"] { background: var(--fertile-soft); color: var(--fertile); box-shadow: inset 0 0 0 2px var(--fertile); }
+.sym.mood[aria-pressed="true"] { background: var(--warn-soft); color: #B9681B; box-shadow: inset 0 0 0 2px var(--mood); }
+.sym.sexo[aria-pressed="true"] { background: var(--brand-soft); color: var(--brand); box-shadow: inset 0 0 0 2px var(--brand); }
+.sym.medi[aria-pressed="true"] { background: var(--method-soft); color: var(--method); box-shadow: inset 0 0 0 2px var(--method); }
+.sym[aria-pressed="true"] .ic { color: currentColor; }
+.sheet .sub { display: flex; align-items: center; gap: 8px; }
+.sheet .sub .ic { width: 18px; height: 18px; }
+.flowpick button .drops .ic { width: 16px; height: 16px; }
+
+/* Simboli del diario nel calendario */
+.cal-ic { display: flex; gap: 1px; height: 11px; align-items: center; margin-top: 2px; }
+.cal-ic .ic { width: 11px; height: 11px; stroke-width: 2.2; }
+.cal-ic .s-sex { color: var(--sex); }
+.cal-ic .s-mood { color: var(--mood); }
+.cal-ic .s-sym { color: var(--symptom); }
+.cal-ic .s-note { color: var(--text-3); }
+.cal-ic .s-pill { color: var(--method); }
+.cal-day { height: 58px; }
+
+/* Chip del diario nel pannello del giorno */
+.tag.sym-t { background: var(--fertile-soft); color: var(--fertile); }
+.tag.mood-t { background: var(--warn-soft); color: #B9681B; }
+.tag.sex-t { background: var(--brand-soft); color: var(--brand); }
+.tag.med-t { background: var(--method-soft); color: var(--method); }
+.tag .ic { width: 14px; height: 14px; }
+
+/* Schede informative */
+.info-sec { margin-top: 18px; }
+.info-sec h3 { font-size: 16px; font-weight: 700; display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-family: var(--round); }
+.info-sec ul { margin: 0; padding-left: 20px; color: var(--text-2); font-size: 14.5px; line-height: 1.5; }
+.info-sec li + li { margin-top: 4px; }
+.info-sec.warn h3 { color: var(--danger); }
+.today-log { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin-top: 12px; }
+#tabs svg .d { fill: currentColor; opacity: .18; stroke: none; }
+#tabs button.active svg { animation: pop .35s var(--spring); }
+#tabs button.active svg .d { opacity: .35; }
+.link .ic { width: 18px; height: 18px; }
+button.alert { font: inherit; color: inherit; }

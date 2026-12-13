@@ -1,5 +1,5 @@
 import * as store from './store.js';
-import { h, toast } from './ui.js';
+import { h, toast, sheet, sheetHead } from './ui.js';
 import { deviceStatus, pillStatus, intervalStatus, upcomingEvents, eventTitle, nextBleed, predictions, statPrediction, bleedEpisodes } from './engine.js';
 import { fmtDay, fmtTime, relDays, fmtDuration, todayKey, dayKey, addDays, addKey, diffDays, fromKey, WD_SHORT, toLocalInput, fmtShort, MONTHS, WEEKDAYS } from './dates.js';
 import { openDay, openEvent, logNow, confirmPlanned, remindEvent, offerReminders, eventLabel, FLOW_LABEL } from './log.js';
@@ -7,13 +7,14 @@ import { METHODS, METHOD_ORDER, cfgOf, toConfirm, eventName } from './methods.js
 import { renderCalendar, selectDay } from './calendar.js';
 import { renderInsights } from './insights.js';
 import { renderSettings, checkLock, applyTheme } from './settings.js';
-import { icon, METHOD_ICON, EVENT_ICON } from './icons.js';
+import { icon, METHOD_ICON, EVENT_ICON, MOOD_ICON, SYMPTOM_ICON } from './icons.js';
+import { advice, guideFor } from './guide.js';
 
 const view = document.getElementById('view');
 let current = 'today';
 let tick = null;
 
-export function go(tab) { current = tab; render(); window.scrollTo(0, 0); }
+export function go(tab) { current = tab; render(); window.scrollTo(0, 0); view.classList.remove('enter'); void view.offsetWidth; view.classList.add('enter'); setTimeout(() => view.classList.remove('enter'), 900); }
 
 export function render() {
   const st = store.get();
@@ -91,7 +92,7 @@ function cycleRing(st, preds, win) {
   const R = 108; const C = 125; const W = 16;
   const parts = [];
   if (win) {
-    const gap = win.len > 40 ? 0.6 : 1.6; // gradi tra i segmenti
+    const gap = win.len > 40 ? 0.8 : 2.2; // gradi tra i segmenti
     const step = 360 / win.len;
     for (let i = 0; i < win.len; i++) {
       const k = addKey(win.start, i);
@@ -105,10 +106,10 @@ function cycleRing(st, preds, win) {
       if (['light', 'medium', 'heavy'].includes(log.flow)) color = 'var(--period)';
       const a0 = (i * step + gap / 2 - 90) * Math.PI / 180; const a1 = ((i + 1) * step - gap / 2 - 90) * Math.PI / 180;
       const x0 = C + R * Math.cos(a0); const y0 = C + R * Math.sin(a0); const x1 = C + R * Math.cos(a1); const y1 = C + R * Math.sin(a1);
-      parts.push(`<path d="M${x0.toFixed(2)} ${y0.toFixed(2)} A${R} ${R} 0 ${step - gap > 180 ? 1 : 0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}" stroke="${color}" stroke-width="${W}" fill="none"/>`);
+      parts.push(`<path style="animation-delay:${Math.round(i * (500 / win.len))}ms" d="M${x0.toFixed(2)} ${y0.toFixed(2)} A${R} ${R} 0 ${step - gap > 180 ? 1 : 0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}" stroke="${color}" stroke-width="${W}" fill="none"/>`);
     }
     const a = ((win.idx + 0.5) * step - 90) * Math.PI / 180;
-    parts.push(`<circle cx="${(C + R * Math.cos(a)).toFixed(2)}" cy="${(C + R * Math.sin(a)).toFixed(2)}" r="13" fill="var(--surface)" stroke="var(--text)" stroke-width="3"/>`);
+    parts.push(`<circle class="marker" cx="${(C + R * Math.cos(a)).toFixed(2)}" cy="${(C + R * Math.sin(a)).toFixed(2)}" r="13" fill="var(--surface)" stroke="var(--brand)" stroke-width="4"/>`);
   } else {
     parts.push(`<circle cx="${C}" cy="${C}" r="${R}" stroke="var(--surface-3)" stroke-width="${W}" fill="none" stroke-dasharray="2 6"/>`);
   }
@@ -153,9 +154,33 @@ function heroCard(st, preds) {
   return h('div', { class: 'card hero' },
     ring,
     legend.length ? h('div', { class: 'ring-legend' }, legend) : null,
-    h('div', { class: 'hero-actions' },
-      h('button', { class: 'btn ' + (nb.kind === 'ongoing' ? 'secondary' : 'period'), onclick: () => openDay(today, { onSaved: render }) },
-        icon(nb.kind === 'ongoing' ? 'edit' : 'drop'), nb.kind === 'ongoing' ? 'Aggiorna oggi' : 'Segna il ciclo')));
+    todayLog(st),
+    bleedingToday(st) ? null : h('div', { class: 'hero-actions' },
+      h('button', { class: 'btn period', onclick: quickPeriod }, icon('dropFill'), nb.kind === 'ongoing' ? 'Ciclo anche oggi' : 'Segna il ciclo oggi')));
+}
+
+const bleedingToday = (st) => ['spotting', 'light', 'medium', 'heavy'].includes((st.days[todayKey()] || {}).flow);
+
+// Un tocco: segna il ciclo di oggi (flusso medio, modificabile)
+function quickPeriod() {
+  const k = todayKey();
+  store.setDay(k, { ...store.getDay(k), flow: 'medium' });
+  toast('Ciclo segnato', 'dropFill');
+  render();
+}
+
+// Cosa è stato registrato oggi, come chip con icona (tocca per modificare)
+function todayLog(st) {
+  const d = st.days[todayKey()] || {};
+  const chips = [];
+  const T = (cls, ic, t) => h('span', { class: 'tag ' + cls }, icon(ic), t);
+  if (['light', 'medium', 'heavy', 'spotting'].includes(d.flow)) chips.push(T('period', 'dropFill', FLOW_LABEL[d.flow]));
+  for (const x of d.moods || []) chips.push(T('mood-t', MOOD_ICON[x] || 'smile', x));
+  for (const x of d.symptoms || []) chips.push(T('sym-t', SYMPTOM_ICON[x] || 'bolt', x));
+  if (d.sex) chips.push(T('sex-t', d.sex === 'protected' ? 'shield' : 'heart', 'Rapporto'));
+  const open = () => openDay(todayKey(), { onSaved: render });
+  if (!chips.length) return h('button', { class: 'link small', style: { marginTop: '12px' }, onclick: open }, icon('smile', 'sm'), 'Come ti senti oggi?');
+  return h('button', { class: 'today-log', onclick: open }, chips.slice(0, 5), chips.length > 5 ? T('', 'plus', String(chips.length - 5)) : null, h('span', { class: 'tag' }, icon('edit')));
 }
 
 // ---------------------------------------------------------------- prossima azione del metodo
@@ -215,17 +240,14 @@ function methodCards(st) {
       out.push(actionCard({ st, ic: 'alert', tone: s.outOver ? 'period' : 'warn', eyebrow: m.ev.out, title: 'Fuori da', when: `dalle ${fmtTime(s.outSince)} · limite ${cfg.outLimitHours} ore`,
         extra: h('div', { style: { marginTop: '12px' } }, timer, h('div', { class: 'bar', style: { gridTemplateColumns: '1fr', marginTop: '8px' } }, h('div', { class: 'track' }, h('span', { class: 'fill ' + (s.outOver ? 'period' : ''), style: { width: pct + '%', background: s.outOver ? '' : 'var(--warn)' } })))),
         buttons: [doneBtn('back', m.act.back)] }));
-      if (s.outOver) out.push(alertBox('danger', 'alert', 'Oltre il limite.', m.outMsg(cfg.outLimitHours)));
       return out;
     }
     const nt = s.next.type === 'change-cycle' ? 'change' : s.next.type;
     const eyebrow = s.kind === 'in' ? `${m.item === 'anello' ? 'Anello' : 'Cerotto'} · settimana ${s.week}` : `Pausa · giorno ${s.day} di ${cfg.breakDays}`;
     const late = s.urgency === 'late' || s.urgency === 'danger';
     out.push(actionCard({ st, ic: EVENT_ICON[nt], tone: late ? 'warn' : nt === 'remove' ? 'period' : 'method', eyebrow, title: eventTitle(st, nt), when: (late ? 'Era previsto ' : '') + whenText(s.next.at), ev: s.next,
-      buttons: [doneBtn(nt === 'change' && cfg.mode === 'continuous' && !cfg.changeEvery ? 'insert' : nt, 'Fatto ora'), editPlanned(s.next, s.next.planned ? 'Sposta' : 'Pianifica')] }));
-    if (s.kind === 'in') out.push(h('button', { class: 'btn ghost', style: { marginTop: '10px' }, onclick: () => logNow('out', render) }, icon('alert'), m.act.out));
-    if (s.urgency === 'danger') out.push(alertBox('danger', 'alert', 'Attenzione.', m.lateMsg));
-    if (s.kind === 'break' && s.urgency === 'late') out.push(alertBox('danger', 'alert', `Pausa oltre ${cfg.breakDays} giorni.`, 'Ricomincia subito e usa il preservativo per 7 giorni.'));
+      buttons: [doneBtn(nt === 'change' && cfg.mode === 'continuous' && !cfg.changeEvery ? 'insert' : nt, 'Fatto ora'), editPlanned(s.next, s.next.planned ? 'Sposta' : 'Pianifica')],
+      extra: s.kind === 'in' ? h('button', { class: 'link small', style: { marginTop: '12px', color: 'var(--text-2)' }, onclick: () => logNow('out', render) }, icon('out', 'xs'), m.act.out) : null }));
     return out;
   }
 
@@ -239,8 +261,6 @@ function methodCards(st) {
       const taken = s.takenToday;
       out.push(actionCard({ st, ic: taken ? 'check' : 'pill', tone: taken ? 'method' : s.late ? 'warn' : 'brand', eyebrow: `Blister · giorno ${s.day} di ${s.cfg.activeDays}`, title: taken ? 'Pillola presa' : 'Pillola di oggi', when: taken ? `Alle ${fmtTime(taken.at)}` : `Entro le ${st.settings.reminderTime}`,
         buttons: taken ? [] : [doneBtn('pill', 'Presa')] }));
-      if (s.late) out.push(alertBox('danger', 'alert', `Oltre ${s.cfg.lateHours} ore di ritardo.`, 'Prendila subito e controlla il foglietto.'));
-      if (s.missed) out.push(alertBox('', 'info', `${s.missed} ${s.missed === 1 ? 'giorno' : 'giorni'} senza pillola registrata`, 'in questo blister.'));
     } else {
       const nx = upcomingEvents(st, 3).find((e) => e.type === 'pack') || { type: 'pack', at: s.nextPack };
       out.push(actionCard({ st, ic: 'pill', eyebrow: `Pausa · giorno ${s.day - s.cfg.activeDays} di ${s.cfg.breakDays}`, title: 'Nuovo blister', when: whenText(nx.at), ev: nx, buttons: [doneBtn('pack', 'Iniziato ora'), editPlanned(nx, nx.planned ? 'Sposta' : 'Pianifica')] }));
@@ -310,6 +330,28 @@ function tips(st) {
   return out.length ? h('div', { style: { marginTop: '12px' } }, out) : null;
 }
 
+function adviceCards(st) {
+  const list = advice(st);
+  return list.map((a) => h('button', { onclick: openGuide, class: 'alert ' + (a.level === 'danger' ? 'danger' : a.level === 'info' ? 'info' : '') }, icon(a.ic), h('div', {}, h('b', {}, a.title), a.text ? h('div', { style: { marginTop: '2px' } }, a.text) : null)));
+}
+
+// Guida al metodo
+export function openGuide() {
+  const st = store.get();
+  const g = guideFor(st);
+  const m = METHODS[st.settings.method];
+  const sec = (ic, title, items, cls = '') => (items && items.length ? h('div', { class: 'info-sec ' + cls }, h('h3', {}, icon(ic, 'sm'), title), h('ul', {}, items.map((x) => h('li', {}, x)))) : null);
+  sheet((s) => h('div', {},
+    sheetHead(m.label, s.close),
+    h('div', { class: 'row', style: { marginBottom: '4px' } }, h('span', { class: 'badge method float' }, icon(METHOD_ICON[st.settings.method])), h('p', { class: 'muted small', style: { flex: 1 } }, 'Dai foglietti illustrativi e dalle linee guida. Per dubbi vale il parere di medico o farmacista.')),
+    sec('info', 'Come funziona', g.how),
+    sec('alert', 'Cosa fare se…', g.miss),
+    sec('stetho', 'Vai subito dal medico se', g.alarm, 'warn'),
+    sec('pill', 'Possono ridurre l\'efficacia', g.less),
+    sec('shield', 'Da valutare col medico', g.contra),
+    h('div', { style: { height: '10px' } })));
+}
+
 function today() {
   const st = store.get();
   const preds = predictions(st, 60);
@@ -319,8 +361,7 @@ function today() {
     h('h1', { class: 'title' }, st.profile.name ? `Ciao ${st.profile.name}` : 'Ciao'),
     weekStrip(st, preds),
     heroCard(st, preds),
-    h('div', { class: 'stack', style: { marginTop: '12px' } }, methodCards(st)),
-    todayTiles(st),
+    h('div', { class: 'stack', style: { marginTop: '12px' } }, adviceCards(st), methodCards(st)),
     tips(st),
     upcomingList(st),
   );
@@ -454,9 +495,14 @@ function onboarding() {
 }
 
 // ---------------------------------------------------------------- AVVIO
+for (const [tab, ic] of [['today', 'home'], ['calendar', 'calendar'], ['log', 'plus'], ['insights', 'chart'], ['settings', 'gear']]) {
+  const b = document.querySelector(`#tabs [data-tab="${tab}"]`);
+  if (b) b.querySelector('svg').replaceWith(icon(ic));
+}
 store.load();
 applyTheme();
 render();
+view.classList.add('enter'); setTimeout(() => view.classList.remove('enter'), 900);
 checkLock();
 
 let hiddenAt = 0;
