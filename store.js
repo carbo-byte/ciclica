@@ -12,14 +12,13 @@ export function defaultState() {
       method: 'ring', // vedi methods.js
       methods: {}, // impostazioni per metodo (sovrascrivono i default)
       supply: {}, // scorte per metodo: anelli, cerotti, blister rimasti
-      nextOverride: null, // {afterId, at}: data spostata a mano per il prossimo evento
       reminderTime: '20:00',
       typicalCycle: 28,
       showFertile: true,
       theme: 'auto',
       pinHash: null,
     },
-    events: [], // {id, method, type, at}
+    events: [], // {id, method, type, at, planned?, reminded?}
     days: {}, // 'YYYY-MM-DD' -> {flow, symptoms:[], moods:[], pain, meds:[], sex, note}
     methodHistory: [],
     customSymptoms: [],
@@ -51,6 +50,7 @@ function merge(base, data) {
     delete s.settings.ring;
   }
   delete s.settings.typicalPeriod;
+  delete s.settings.nextOverride;
   s.version = SCHEMA_VERSION;
   return s;
 }
@@ -93,13 +93,27 @@ function sortEvents() {
 
 export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 
-export function addEvent(type, at, method = get().settings.method) {
+// opts: {planned, reminded}
+export function addEvent(type, at, method = get().settings.method, opts = {}) {
   const e = { id: uid(), method, type, at: new Date(at).toISOString() };
+  if (opts.planned) e.planned = true;
+  if (opts.reminded) e.reminded = true;
   update((s) => {
+    // un evento registrato sostituisce il pianificato dello stesso tipo nei giorni vicini
+    if (!opts.planned) s.events = s.events.filter((x) => !(x.planned && x.method === method && x.type === type && Math.abs(new Date(x.at) - new Date(at)) < 4 * 86400000));
     s.events.push(e);
-    s.settings.nextOverride = null;
   });
   return e;
+}
+
+export function patchEvent(id, patch) {
+  update((s) => {
+    const e = s.events.find((x) => x.id === id);
+    if (!e) return;
+    Object.assign(e, patch);
+    if (patch.at) e.at = new Date(patch.at).toISOString();
+    if (e.planned === false) delete e.planned;
+  });
 }
 
 export function removeEvent(id) {

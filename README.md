@@ -4,7 +4,7 @@ Diario del ciclo pensato per chi usa l'**anello vaginale** (NuvaRing e simili). 
 
 ## Cosa fa
 - **Tutti i metodi**: anello, pillola (21/7, 24/4, senza pausa), cerotto, iniezione, impianto, spirale ormonale o al rame, nessun metodo.
-- **Eventi sul calendario**: inserimento, rimozione, cambio, nuovo blister, iniezione, anche nel passato. La data del prossimo evento si può spostare a mano.
+- **Calendario come centro**: tocchi un giorno e registri cosa è successo (passato) o pianifichi cosa farai (futuro, con ora). Ogni evento pianificato può avere il suo avviso nel Calendario di iPhone. Le previsioni partono dagli eventi pianificati; quelli passati vanno confermati.
 - **Promemoria** nel Calendario di iPhone (file .ics), proposti dopo ogni registrazione: togli/inserisci, pillola giornaliera, ciclo previsto (avviso la sera prima).
 - **Previsione del ciclo**:
   - metodi con pausa (anello, cerotto, pillola): sanguinamento da sospensione = rimozione o inizio pausa + mediana personale dei giorni di ritardo;

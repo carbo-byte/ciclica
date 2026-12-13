@@ -1,6 +1,6 @@
 // Logica: stato del metodo, eventi pianificati, previsioni del ciclo, statistiche.
 import { DAY_MS, dayKey, fromKey, addDays, diffDays, addKey, withTime } from './dates.js';
-import { METHODS, cfgOf, eventsOf } from './methods.js';
+import { METHODS, cfgOf, eventsOf, plannedOf, eventName } from './methods.js';
 
 const BLEED = new Set(['light', 'medium', 'heavy']);
 const HOUR = 3600000;
@@ -71,13 +71,16 @@ export function deviceCycles(state, id = state.settings.method) {
   return cycles;
 }
 
-function lastEventId(state) {
-  const evs = eventsOf(state);
-  return evs.length ? evs[evs.length - 1].id : null;
+// Eventi pianificati dall'utente come coda {type, at, planned, id, reminded}
+function pendingPlanned(state, id, now) {
+  return plannedOf(state, id, now).map((e) => ({ type: e.type, at: new Date(e.at), planned: true, id: e.id, reminded: !!e.reminded }));
 }
-function overrideFor(state) {
-  const o = state.settings.nextOverride;
-  return o && o.afterId === lastEventId(state) ? new Date(o.at) : null;
+// Un evento pianificato prende il posto di quello calcolato dello stesso tipo, o viene prima se è precedente
+function takePlanned(next, pending) {
+  const p = pending[0];
+  const t = next.type === 'change-cycle' ? 'change' : next.type;
+  if (p && (p.type === t || p.at <= next.at)) return pending.shift();
+  return next;
 }
 
 // Prossimo evento previsto (cambio settimanale, rimozione, inserimento) per anello/cerotto
@@ -99,10 +102,9 @@ export function deviceStatus(state, now = new Date()) {
   const cfg = cfgOf(state);
   const cycles = deviceCycles(state);
   const c = cycles[cycles.length - 1];
-  if (!c) return { kind: 'empty', cycles, cfg };
-  const next = deviceNext(state, c, cfg);
-  const ov = overrideFor(state);
-  if (ov) next.at = ov;
+  const pending = pendingPlanned(state, state.settings.method, now);
+  if (!c) return { kind: 'empty', cycles, cfg, next: pending[0] || null };
+  const next = takePlanned(deviceNext(state, c, cfg), pending);
   if (!c.removedAt) {
     const day = Math.floor((now - c.insertedAt) / DAY_MS) + 1;
     const week = Math.min(Math.ceil(day / 7), 4);
@@ -175,60 +177,66 @@ export function pillStatus(state, now = new Date()) {
 // ---------------- metodi a scadenza (iniezione, impianto, spirale) ----------------
 export function intervalStatus(state, now = new Date()) {
   const cfg = cfgOf(state);
-  const doses = eventsOf(state).filter((e) => e.type === 'dose');
-  if (!doses.length) return { kind: 'empty', cfg };
+  const doses = eventsOf(state, state.settings.method, now).filter((e) => e.type === 'dose');
+  const planned = pendingPlanned(state, state.settings.method, now)[0];
+  if (!doses.length) return { kind: 'empty', cfg, next: planned || null };
   const last = new Date(doses[doses.length - 1].at);
   let due = withTime(addDays(last, cfg.everyDays), state.settings.reminderTime);
-  const ov = overrideFor(state);
-  if (ov) due = ov;
+  if (planned) due = planned.at;
   const daysLeft = diffDays(now, due);
   let urgency = 'ok';
   if (daysLeft < 0) urgency = 'late';
   else if (daysLeft <= cfg.warnDays) urgency = 'soon';
-  return { kind: 'active', cfg, last, due, daysLeft, urgency };
+  return { kind: 'active', cfg, last, due, daysLeft, urgency, planned: planned || null };
 }
 
 // ---------------- eventi futuri (per Oggi, calendario, promemoria) ----------------
 export function upcomingEvents(state, count = 12, now = new Date()) {
-  const m = METHODS[state.settings.method];
+  const id = state.settings.method;
+  const m = METHODS[id];
   const out = [];
   if (!m) return out;
+  const pending = pendingPlanned(state, id, now);
   if (m.kind === 'device') {
+    const cfg = cfgOf(state);
     const st = deviceStatus(state, now);
-    if (st.kind === 'empty') return out;
-    const cfg = st.cfg;
-    // simulazione in avanti
-    let c = { insertedAt: st.cycle.insertedAt, lastChange: st.cycle.lastChange, removedAt: st.cycle.removedAt };
-    let ev = st.next;
+    let c = st.cycle ? { insertedAt: st.cycle.insertedAt, lastChange: st.cycle.lastChange, removedAt: st.cycle.removedAt } : null;
     while (out.length < count) {
-      out.push({ type: ev.type === 'change-cycle' ? 'change' : ev.type, at: new Date(ev.at) });
-      if (ev.type === 'change') c = { ...c, lastChange: ev.at };
-      else if (ev.type === 'remove') c = { ...c, removedAt: ev.at };
+      const ev = c ? takePlanned(deviceNext(state, c, cfg), pending) : pending.shift();
+      if (!ev) break;
+      const type = ev.type === 'change-cycle' ? 'change' : ev.type;
+      out.push({ ...ev, type, at: new Date(ev.at) });
+      if (type === 'change' && c && !(ev.type === 'change-cycle')) c = { ...c, lastChange: ev.at };
+      else if (type === 'remove') c = { ...(c || { insertedAt: addDays(ev.at, -cfg.inDays), lastChange: ev.at }), removedAt: ev.at };
       else c = { insertedAt: ev.at, lastChange: ev.at, removedAt: null };
-      ev = deviceNext(state, c, cfg);
     }
-  } else if (m.kind === 'pill') {
+    return out;
+  }
+  if (m.kind === 'pill') {
+    const cfg = cfgOf(state, 'pill');
     const st = pillStatus(state, now);
-    if (st.kind === 'empty') return out;
+    const len = cfg.activeDays + cfg.breakDays;
+    const plannedPack = pending.find((e) => e.type === 'pack');
+    const first = plannedPack ? plannedPack.at : st.kind !== 'empty' ? st.nextPack : null;
+    if (!first) return out;
+    if (st.kind !== 'empty' && cfg.breakDays && (!plannedPack || fromKey(st.breakStart) < plannedPack.at)) out.push({ type: 'break', at: withTime(fromKey(st.breakStart), state.settings.reminderTime) });
     for (let i = 0; i < count; i++) {
-      const packAt = addDays(st.nextPack, i * st.len);
-      if (st.cfg.breakDays) out.push({ type: 'break', at: withTime(addDays(packAt, -st.cfg.breakDays), state.settings.reminderTime) });
-      out.push({ type: 'pack', at: packAt });
+      const packAt = addDays(first, i * len);
+      out.push(i === 0 && plannedPack ? plannedPack : { type: 'pack', at: packAt });
+      if (cfg.breakDays) out.push({ type: 'break', at: addDays(packAt, cfg.activeDays) });
     }
-    out.sort((a, b) => a.at - b.at);
-    return out.filter((e) => e.at > now).slice(0, count);
-  } else if (m.kind === 'interval') {
+    return out.filter((e) => e.at > now).sort((a, b) => a.at - b.at).slice(0, count);
+  }
+  if (m.kind === 'interval') {
     const st = intervalStatus(state, now);
-    if (st.kind !== 'empty') out.push({ type: 'dose', at: st.due });
+    if (st.kind === 'active') out.push(st.planned || { type: 'dose', at: st.due });
+    else if (st.next) out.push(st.next);
   }
   return out;
 }
 
 export function eventTitle(state, type) {
-  const m = METHODS[state.settings.method];
-  if (m.kind === 'pill') return { pack: 'Inizia un nuovo blister', break: 'Inizia la pausa', pill: 'Prendi la pillola' }[type];
-  if (m.kind === 'interval') return m.todo.dose;
-  return m.todo[type] || '';
+  return eventName(state.settings.method, type, true);
 }
 
 // ---------------- previsione del ciclo ----------------

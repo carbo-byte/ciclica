@@ -1,16 +1,19 @@
 import * as store from './store.js';
 import { h, sheet, sheetHead, toast, confirmSheet } from './ui.js';
 import { openIcs, reminderPlan } from './ics.js';
-import { openEditEvent, eventLabel, MARK } from './log.js';
+import { openEditEvent, eventLabel } from './log.js';
+import { EVENT_ICON } from './icons.js';
 import { fmtDay, fmtTime, todayKey, dayKey } from './dates.js';
 import { METHODS, METHOD_ORDER, cfgOf } from './methods.js';
+import { icon, METHOD_ICON } from './icons.js';
 
 const rerender = () => import('./app.js').then((m) => m.render());
 
-function item({ t, s, right, onclick }) {
+function item({ t, s, right, onclick, ic, tone = '' }) {
   return h(onclick ? 'button' : 'div', { class: 'item', onclick },
+    ic ? h('span', { class: 'badge sm ' + tone }, icon(ic, 'sm')) : null,
     h('span', { class: 'txt' }, h('div', { class: 't' }, t), s ? h('div', { class: 's' }, s) : null),
-    right ?? (onclick ? h('span', { class: 'chev' }, '›') : null));
+    right ?? (onclick ? h('span', { class: 'chev' }, icon('chevR')) : null));
 }
 
 function numberInput(value, min, max, onChange, placeholder) {
@@ -43,7 +46,7 @@ export function renderSettings() {
   const nameIn = h('input', { type: 'text', value: st.profile.name, placeholder: 'Nome', style: { maxWidth: '150px', textAlign: 'right', background: 'var(--surface-2)', border: 0, borderRadius: '10px', padding: '7px 10px' } });
   nameIn.addEventListener('change', () => set((s) => { s.profile.name = nameIn.value.trim(); }, 'Salvato'));
 
-  const fertile = h('input', { type: 'checkbox', checked: st.settings.showFertile, style: { width: '22px', height: '22px', accentColor: 'var(--primary)' } });
+  const fertile = h('input', { type: 'checkbox', class: 'switch', checked: st.settings.showFertile });
   fertile.addEventListener('change', () => set((s) => { s.settings.showFertile = fertile.checked; }));
 
   const methodRows = [];
@@ -65,44 +68,44 @@ export function renderSettings() {
       : item({ t: 'Ogni (settimane)', right: numberInput(Math.round(cfg.everyDays / 7), 1, 26, (n) => setCfg('everyDays', (n || 12) * 7)) }));
   }
   if (m.items) methodRows.push(item({ t: `${m.items[0].toUpperCase() + m.items.slice(1)} rimasti`, right: numberInput(st.settings.supply[id], 0, 30, (n) => set((s) => { s.settings.supply[id] = n; })) }));
-  if (m.kind !== 'none') { const n = st.events.filter((e) => e.method === id && e.type !== 'pill').length; methodRows.push(item({ t: 'Storico', s: n === 1 ? '1 evento' : `${n} eventi`, onclick: eventsSheet })); }
+  if (m.kind !== 'none') { const n = st.events.filter((e) => e.method === id && e.type !== 'pill').length; methodRows.push(item({ ic: 'table', t: 'Storico', s: n === 1 ? '1 evento' : `${n} eventi`, onclick: eventsSheet })); }
 
   return h('div', {},
     h('h1', { class: 'title' }, 'Altro'),
 
     h('div', { class: 'section-title' }, 'Metodo'),
     h('div', { class: 'list' },
-      item({ t: 'Metodo', right: select(METHOD_ORDER.map((k) => [k, METHODS[k].label]), id, (v) => { set((s) => { s.settings.method = v; s.settings.nextOverride = null; s.methodHistory.push({ method: v, from: todayKey() }); }, 'Metodo aggiornato'); rerender(); }) }),
+      item({ ic: METHOD_ICON[id], tone: 'method', t: 'Metodo', right: select(METHOD_ORDER.map((k) => [k, METHODS[k].label]), id, (v) => { set((s) => { s.settings.method = v; s.methodHistory.push({ method: v, from: todayKey() }); }, 'Metodo aggiornato'); rerender(); }) }),
       methodRows,
-      m.kind === 'none' ? item({ t: 'Finestra fertile', right: fertile }) : null),
+      m.kind === 'none' ? item({ ic: 'sparkle', tone: 'fertile', t: 'Finestra fertile', right: fertile }) : null),
 
     h('div', { class: 'section-title' }, 'Promemoria'),
     h('div', { class: 'list' },
-      item({ t: 'Aggiungi al Calendario', s: 'Prossimi 12 mesi', onclick: remindersSheet }),
-      item({ t: 'Orario', right: timeIn })),
+      item({ ic: 'calendar', tone: 'brand', t: 'Aggiungi al Calendario', s: 'Prossimi 12 mesi', onclick: remindersSheet }),
+      item({ ic: 'clock', t: 'Orario abituale', right: timeIn })),
 
     h('div', { class: 'section-title' }, 'Generale'),
     h('div', { class: 'list' },
-      item({ t: 'Nome', right: nameIn }),
-      item({ t: 'Tema', right: select([['auto', 'Automatico'], ['light', 'Chiaro'], ['dark', 'Scuro']], st.settings.theme, (v) => { set((s) => { s.settings.theme = v; }); applyTheme(); }) })),
+      item({ ic: 'user', t: 'Nome', right: nameIn }),
+      item({ ic: 'moon', t: 'Tema', right: select([['auto', 'Automatico'], ['light', 'Chiaro'], ['dark', 'Scuro']], st.settings.theme, (v) => { set((s) => { s.settings.theme = v; }); applyTheme(); }) })),
 
     h('div', { class: 'section-title' }, 'Dati'),
     h('div', { class: 'list' },
-      item({ t: st.settings.pinHash ? 'Codice di blocco: attivo' : 'Codice di blocco', onclick: pinSheet }),
-      item({ t: 'Backup', s: st.lastBackup ? `Ultimo ${fmtDay(st.lastBackup)}` : 'Mai fatto', onclick: exportBackup }),
-      item({ t: 'Ripristina backup', onclick: importBackup }),
-      item({ t: 'Esporta CSV', onclick: exportCsv })),
+      item({ ic: 'lock', t: 'Codice di blocco', s: st.settings.pinHash ? 'Attivo' : null, onclick: pinSheet }),
+      item({ ic: 'download', tone: 'brand', t: 'Backup', s: st.lastBackup ? `Ultimo ${fmtDay(st.lastBackup)}` : 'Mai fatto', onclick: exportBackup }),
+      item({ ic: 'upload', t: 'Ripristina backup', onclick: importBackup }),
+      item({ ic: 'table', t: 'Esporta CSV', onclick: exportCsv })),
     h('p', { class: 'muted tiny', style: { margin: '8px 6px 0' } }, 'I dati sono solo su questo iPhone.'),
 
     h('div', { class: 'section-title' }, 'Info'),
     h('div', { class: 'list' },
-      item({ t: 'Installa sulla Home', onclick: installSheet }),
-      item({ t: 'Cancella tutti i dati', onclick: async () => {
+      item({ ic: 'phone', t: 'Installa sulla Home', onclick: installSheet }),
+      item({ ic: 'trash', tone: 'period', t: 'Cancella tutti i dati', onclick: async () => {
         if (await confirmSheet({ title: 'Cancellare tutto?', text: 'Non si può annullare.', ok: 'Cancella tutto', danger: true })) {
           store.resetAll(); toast('Dati cancellati'); rerender();
         }
       } })),
-    h('p', { class: 'muted tiny', style: { textAlign: 'center', margin: '22px 0 0' } }, 'Ciclica 2.0 · non sostituisce il parere medico'),
+    h('p', { class: 'muted tiny', style: { textAlign: 'center', margin: '22px 0 0' } }, 'Ciclica 3.0 · non sostituisce il parere medico'),
   );
 }
 
@@ -131,9 +134,9 @@ function eventsSheet() {
       const st = store.get();
       const evs = st.events.filter((e) => e.method === st.settings.method && e.type !== 'pill').reverse();
       listBox.replaceChildren(evs.length ? h('div', { class: 'list' }, evs.map((e) => h('button', { class: 'item', onclick: () => openEditEvent(e, () => { draw(); rerender(); }) },
-        h('i', { class: 'mk ' + (MARK[e.type] || '') }),
-        h('span', { class: 'txt' }, h('div', { class: 't' }, eventLabel(e)), h('div', { class: 's' }, `${fmtDay(e.at, { year: true })}, ${fmtTime(e.at)}`)),
-        h('span', { class: 'chev' }, '›')))) : h('p', { class: 'muted' }, 'Nessun evento.'));
+        h('span', { class: 'badge sm ' + (e.type === 'remove' ? 'period' : 'method') + (e.planned ? ' planned' : '') }, icon(EVENT_ICON[e.type] || 'ring', 'sm')),
+        h('span', { class: 'txt' }, h('div', { class: 't' }, eventLabel(e)), h('div', { class: 's' }, `${fmtDay(e.at, { year: true })}, ${fmtTime(e.at)}${e.planned ? ' · pianificato' : ''}`)),
+        h('span', { class: 'chev' }, icon('chevR'))))) : h('p', { class: 'muted' }, 'Nessun evento.'));
     };
     draw();
     return h('div', {}, sheetHead('Storico', s.close), listBox);

@@ -1,12 +1,13 @@
 import * as store from './store.js';
 import { h, toast } from './ui.js';
-import { deviceStatus, pillStatus, intervalStatus, upcomingEvents, eventTitle, nextBleed, predictions } from './engine.js';
-import { fmtDay, fmtTime, relDays, fmtDuration, todayKey, dayKey, addDays, addKey, diffDays, fromKey, WD_SHORT, toLocalInput, fmtShort } from './dates.js';
-import { openDay, openAction, openReschedule, offerReminders, methodActions, FLOW_LABEL, MARK } from './log.js';
-import { METHODS, METHOD_ORDER, cfgOf } from './methods.js';
-import { renderCalendar } from './calendar.js';
+import { deviceStatus, pillStatus, intervalStatus, upcomingEvents, eventTitle, nextBleed, predictions, statPrediction, bleedEpisodes } from './engine.js';
+import { fmtDay, fmtTime, relDays, fmtDuration, todayKey, dayKey, addDays, addKey, diffDays, fromKey, WD_SHORT, toLocalInput, fmtShort, MONTHS, WEEKDAYS } from './dates.js';
+import { openDay, openEvent, logNow, confirmPlanned, remindEvent, offerReminders, eventLabel, FLOW_LABEL } from './log.js';
+import { METHODS, METHOD_ORDER, cfgOf, toConfirm, eventName } from './methods.js';
+import { renderCalendar, selectDay } from './calendar.js';
 import { renderInsights } from './insights.js';
 import { renderSettings, checkLock, applyTheme } from './settings.js';
+import { icon, METHOD_ICON, EVENT_ICON } from './icons.js';
 
 const view = document.getElementById('view');
 let current = 'today';
@@ -31,225 +32,297 @@ document.getElementById('tabs').addEventListener('click', (e) => {
   go(b.dataset.tab);
 });
 
-// ---------------------------------------------------------------- componenti
-function greeting(name) {
-  const hr = new Date().getHours();
-  const g = hr < 6 ? 'Buonanotte' : hr < 13 ? 'Buongiorno' : hr < 18 ? 'Buon pomeriggio' : 'Buonasera';
-  return name ? `${g}, ${name}` : g;
-}
+const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+const alertBox = (cls, ic, bold, text) => h('div', { class: 'alert ' + cls }, icon(ic), h('div', {}, h('b', {}, bold), text ? ' ' + text : ''));
+const openCal = (k) => { selectDay(k); go('calendar'); };
 
-function dial({ value, total, color = 'var(--ring)', big, label, segments = 0 }) {
-  const r = 100; const c = 2 * Math.PI * r;
-  const frac = Math.max(0, Math.min(1, value / total));
-  let segs = '';
-  for (let i = 1; i < segments; i++) segs += `<circle cx="118" cy="118" r="${r}" fill="none" class="seg" stroke-width="20" stroke-dasharray="3 ${c - 3}" stroke-dashoffset="${-(i / segments) * c + 1.5}"/>`;
-  const wrap = h('div', { class: 'dial' });
-  wrap.innerHTML = `<svg viewBox="0 0 236 236" aria-hidden="true"><circle cx="118" cy="118" r="${r}" fill="none" class="track" stroke-width="18"/><circle cx="118" cy="118" r="${r}" fill="none" class="prog" style="stroke:${color}" stroke-width="18" stroke-linecap="round" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - frac)}"/>${segs}</svg>`;
-  wrap.append(h('div', { class: 'dial-center' }, h('div', { class: 'dial-big' }, big), h('div', { class: 'dial-label' }, label)));
-  return wrap;
-}
-
-function nextLine(label, at, onEdit) {
-  return h('div', { class: 'next' },
-    h('div', { class: 'muted small' }, label),
-    h('div', { class: 'hero-next' }, `${fmtDay(at)}, ${fmtTime(at)}`),
-    h('div', { class: 'muted small' }, relDays(at), onEdit ? [' · ', h('button', { class: 'link small', onclick: onEdit }, 'cambia')] : null));
-}
-
-const alert = (cls, bold, text) => h('div', { class: 'alert ' + cls }, h('b', {}, bold), text ? ' ' + text : '');
-
-// ---------------------------------------------------------------- hero per metodo
-function emptyHero(st) {
-  const m = METHODS[st.settings.method];
-  const first = methodActions(st.settings.method)[0];
-  const second = m.kind === 'device' ? ['remove', m.ev.remove] : null;
-  return h('div', { class: 'card hero' },
-    h('h3', {}, m.label),
-    h('p', { class: 'muted small', style: { margin: '6px 0 4px' } }, m.kind === 'pill' ? 'Quando hai iniziato il blister attuale?' : m.kind === 'interval' ? 'Registra la data dell\'ultima volta.' : 'Registra l\'ultimo inserimento o rimozione.'),
-    h('div', { class: 'hero-actions' },
-      h('button', { class: 'btn', onclick: () => openAction(m.kind === 'pill' ? 'pack' : first[0], { onDone: render }) }, m.kind === 'pill' ? 'Registra il blister' : first[1]),
-      second ? h('button', { class: 'btn secondary', onclick: () => openAction('remove', { onDone: render }) }, 'Sono in pausa') : null));
-}
-
-function deviceHero(st) {
-  const s = deviceStatus(st);
-  if (s.kind === 'empty') return emptyHero(st);
-  const m = METHODS[st.settings.method];
-  const cfg = s.cfg;
-  const parts = [];
-  const resched = () => openReschedule(s.next.at, eventTitle(st, s.next.type === 'change-cycle' ? 'change' : s.next.type), render);
-
-  if (s.kind === 'out') {
-    const timer = h('div', { class: 'dial-big', style: { fontSize: '40px' } }, fmtDuration(s.outFor));
-    const d = dial({ value: s.outFor, total: s.outLimit, color: s.outOver ? 'var(--danger)' : 'var(--warn)', big: '', label: '' });
-    d.querySelector('.dial-center').replaceChildren(timer, h('div', { class: 'dial-label' }, `fuori · limite ${cfg.outLimitHours} h`));
-    tick = setInterval(() => { timer.textContent = fmtDuration(Date.now() - s.outSince); }, 15000);
-    parts.push(h('div', { class: 'card hero' },
-      h('span', { class: 'pill ' + (s.outOver ? 'danger' : 'warn') }, m.ev.out),
-      d,
-      h('div', { class: 'hero-actions' }, h('button', { class: 'btn ring', onclick: () => openAction('back', { onDone: render }) }, m.act.back))));
-    if (s.outOver) parts.push(alert('danger', 'Oltre il limite.', m.outMsg(cfg.outLimitHours)));
-    return parts;
-  }
-
-  if (s.kind === 'in') {
-    const late = s.urgency === 'late' || s.urgency === 'danger';
-    const nt = s.next.type === 'change-cycle' ? 'change' : s.next.type;
-    parts.push(h('div', { class: 'card hero' },
-      h('span', { class: 'pill ' + (s.urgency === 'danger' ? 'danger' : late ? 'warn' : '') }, late ? eventTitle(st, nt) : `Settimana ${s.week}`),
-      dial({ value: s.day, total: cfg.inDays, big: String(s.day), label: `di ${cfg.inDays} giorni`, segments: Math.round(cfg.inDays / 7) }),
-      nextLine(eventTitle(st, nt), s.next.at, resched),
-      h('div', { class: 'hero-actions' },
-        h('button', { class: 'btn ' + (late || s.urgency === 'soon' ? '' : 'secondary'), onclick: () => openAction(nt === 'change' && cfg.mode === 'continuous' && m.kind === 'device' && !cfg.changeEvery ? 'insert' : nt, { onDone: render }) },
-          nt === 'remove' ? m.act.remove : m.act.change),
-        h('button', { class: 'btn ghost', onclick: () => openAction('out', { onDone: render }) }, m.act.out))));
-    if (s.urgency === 'danger') parts.push(alert('danger', 'Attenzione.', m.lateMsg));
-    return parts;
-  }
-
-  parts.push(h('div', { class: 'card hero' },
-    h('span', { class: 'pill ' + (s.urgency === 'late' ? 'danger' : 'break') }, 'Pausa'),
-    dial({ value: Math.min(s.day, cfg.breakDays), total: cfg.breakDays, color: 'var(--bleed)', big: String(s.day), label: `di ${cfg.breakDays} giorni` }),
-    nextLine(eventTitle(st, 'insert'), s.next.at, resched),
-    h('div', { class: 'hero-actions' }, h('button', { class: 'btn ring', onclick: () => openAction('insert', { onDone: render }) }, m.act.insert))));
-  if (s.urgency === 'late') parts.push(alert('danger', `Pausa oltre ${cfg.breakDays} giorni.`, 'Ricomincia subito e usa il preservativo per 7 giorni.'));
-  return parts;
-}
-
-function pillHero(st) {
-  const s = pillStatus(st);
-  if (s.kind === 'empty') return emptyHero(st);
-  const cfg = s.cfg;
-  const parts = [];
-  const taken = s.takenToday;
-  parts.push(h('div', { class: 'card hero' },
-    h('span', { class: 'pill ' + (s.active ? '' : 'break') }, s.active ? `Blister, giorno ${s.day}` : 'Pausa'),
-    dial({ value: s.day, total: s.len, color: s.active ? 'var(--ring)' : 'var(--bleed)', big: String(s.day), label: `di ${s.len} giorni`, segments: Math.round(s.len / 7) }),
-    s.active
-      ? h('div', { class: 'next' }, h('div', { class: 'hero-next' }, taken ? `Presa alle ${fmtTime(taken.at)}` : 'Pillola di oggi da prendere'))
-      : nextLine('Nuovo blister', s.nextPack),
-    h('div', { class: 'hero-actions' },
-      s.active && !taken ? h('button', { class: 'btn', onclick: () => openAction('pill', { defaultAt: new Date(), onDone: render }) }, 'Ho preso la pillola') : null,
-      !s.active ? h('button', { class: 'btn ring', onclick: () => openAction('pack', { onDone: render }) }, 'Ho iniziato il blister') : null)));
-  if (s.late) parts.push(alert('danger', `Oltre ${cfg.lateHours} ore di ritardo.`, 'Prendila subito e controlla il foglietto.'));
-  if (s.missed) parts.push(alert('', `${s.missed} ${s.missed === 1 ? 'giorno' : 'giorni'} senza pillola registrata`, 'in questo blister.'));
-  return parts;
-}
-
-function intervalHero(st) {
-  const s = intervalStatus(st);
-  if (s.kind === 'empty') return emptyHero(st);
-  const m = METHODS[st.settings.method];
-  const longTerm = s.cfg.everyDays > 180;
-  return [h('div', { class: 'card' },
-    h('div', { class: 'row between' }, h('h3', {}, m.label), h('span', { class: 'pill ' + (s.urgency === 'late' ? 'danger' : s.urgency === 'soon' ? 'warn' : 'neutral') }, s.urgency === 'late' ? 'Scaduto' : s.urgency === 'soon' ? 'In scadenza' : 'Attivo')),
-    h('div', { class: 'next', style: { textAlign: 'left', marginTop: '12px' } },
-      h('div', { class: 'muted small' }, m.todo.dose),
-      h('div', { class: 'hero-next' }, longTerm ? fmtDay(s.due, { year: true, weekday: false }) : `${fmtDay(s.due)}`),
-      h('div', { class: 'muted small' }, relDays(s.due), ' · ', h('button', { class: 'link small', onclick: () => openReschedule(s.due, m.todo.dose, render) }, 'cambia'))),
-    !longTerm || s.urgency !== 'ok' ? h('button', { class: 'btn secondary', style: { marginTop: '14px' }, onclick: () => openAction('dose', { onDone: render }) }, m.act.dose) : null)];
-}
-
-// ---------------------------------------------------------------- prossimo ciclo
 function rangeText(a, b) {
-  if (a === b) return fmtDay(a);
+  if (a === b) return fmtShort(a);
   const da = fromKey(a); const db = fromKey(b);
   return da.getMonth() === db.getMonth() ? `${da.getDate()}–${fmtShort(b)}` : `${fmtShort(a)} – ${fmtShort(b)}`;
 }
 
-function periodCard(st) {
-  const nb = nextBleed(st);
-  const m = METHODS[st.settings.method];
-  const today = todayKey();
-  let big; let sub = null; let extra = null;
-  switch (nb.kind) {
-    case 'ongoing': big = `In corso, giorno ${nb.day}`; break;
-    case 'range':
-      big = rangeText(nb.earliest, nb.latest);
-      sub = diffDays(today, nb.earliest) > 0 ? relDays(fromKey(nb.earliest)) : 'da oggi';
-      if (m.kind === 'none' && st.settings.showFertile && nb.centre) {
-        const ov = addKey(nb.centre, -14);
-        if (ov >= today) extra = h('div', { class: 'small', style: { color: 'var(--fertile)', marginTop: '6px' } }, `Finestra fertile stimata ${rangeText(addKey(ov, -5), addKey(ov, 1))}`);
-      }
-      break;
-    case 'late': big = `In ritardo di ${nb.daysLate} ${nb.daysLate === 1 ? 'giorno' : 'giorni'}`; break;
-    case 'varies': big = 'Cicli irregolari'; sub = `Tra ${nb.min} e ${nb.max} giorni`; break;
-    case 'continuous': big = 'Nessuna pausa prevista'; break;
-    case 'none': return null;
-    default: big = 'Serve qualche dato'; sub = 'Segna i giorni di ciclo nel calendario';
-  }
-  const basis = nb.kind === 'range' && nb.samples != null ? (nb.samples ? `Stima su ${nb.samples} ${nb.samples === 1 ? 'ciclo' : 'cicli'}` : 'Stima iniziale') : null;
-  return h('button', { class: 'card', style: { width: '100%', textAlign: 'left', marginTop: '12px' }, onclick: () => go('calendar') },
-    h('div', { class: 'row between' }, h('div', { class: 'muted small' }, 'Prossimo ciclo'), basis ? h('div', { class: 'muted tiny' }, basis) : null),
-    h('div', { class: 'hero-next', style: { marginTop: '4px', color: nb.kind === 'late' ? 'var(--warn)' : 'var(--bleed)' } }, big),
-    sub ? h('div', { class: 'muted small' }, sub) : null,
-    extra);
-}
-
-// ---------------------------------------------------------------- settimana e diario
-function weekStrip(st) {
-  const preds = predictions(st, 14);
-  const today = new Date();
-  const monday = addDays(today, -((today.getDay() + 6) % 7));
-  return h('div', { class: 'card' }, h('div', { class: 'week' }, Array.from({ length: 7 }, (_, i) => {
+// ---------------------------------------------------------------- striscia settimana
+function weekStrip(st, preds) {
+  const t = new Date();
+  const monday = addDays(t, -((t.getDay() + 6) % 7));
+  return h('div', { class: 'weekstrip' }, Array.from({ length: 7 }, (_, i) => {
     const d = addDays(monday, i); const k = dayKey(d);
     const log = st.days[k] || {}; const p = preds[k] || {};
-    const ev = st.events.find((e) => e.method === st.settings.method && dayKey(e.at) === k && e.type !== 'pill' && e.type !== 'back');
-    const planned = (p.planned || [])[0];
-    const mk = ev ? MARK[ev.type] : planned ? MARK[planned.type] + ' planned' : '';
-    const numCls = ['light', 'medium', 'heavy'].includes(log.flow) ? `bleed ${log.flow}` : log.flow === 'spotting' ? 'spot' : p.bleed ? `pred ${p.bleed}` : p.ovulation ? 'ovu' : p.fertile ? 'fertile' : '';
-    return h('button', { class: 'd' + (k === todayKey() ? ' today' : ''), onclick: () => openDay(k, { onSaved: render }) },
-      h('span', {}, WD_SHORT[i]), h('div', { class: 'n num ' + numCls }, d.getDate()), h('i', { class: 'mk ' + mk }));
-  })));
+    const cls = ['light', 'medium', 'heavy'].includes(log.flow) ? 'num bleed' : log.flow === 'spotting' ? 'num spot' : p.bleed && k >= todayKey() ? `num pred ${p.bleed}` : p.ovulation ? 'num ovu' : p.fertile ? 'num fertile' : '';
+    const evs = st.events.filter((e) => e.method === st.settings.method && dayKey(e.at) === k && e.type !== 'pill');
+    const pl = (p.planned || []).length;
+    return h('button', { class: 'wd' + (k === todayKey() ? ' today' : ''), onclick: () => openCal(k) },
+      h('span', { class: 'l' }, k === todayKey() ? 'Oggi' : WD_SHORT[i]),
+      h('span', { class: 'n ' + cls }, d.getDate()),
+      h('span', { class: 'pip' }, evs.length ? h('i', { class: 'mk ' + (evs[0].planned && new Date(evs[0].at) > new Date() ? 'planned' : 'method') }) : pl ? h('i', { class: 'mk planned', style: { opacity: '.5' } }) : null));
+  }));
 }
 
-function todaySummary(st) {
+// ---------------------------------------------------------------- anello del ciclo
+// Finestra del ciclo attuale: {start, len, idx, inDays?}
+function cycleWindow(st) {
+  const m = METHODS[st.settings.method];
+  const today = todayKey();
+  if (m.kind === 'device') {
+    const s = deviceStatus(st);
+    if (s.kind === 'empty') return null;
+    const start = dayKey(s.cycle.insertedAt);
+    const len = s.cfg.mode === 'continuous' ? s.cfg.inDays : s.cfg.inDays + s.cfg.breakDays;
+    const idx = diffDays(start, today);
+    return { start, len: Math.max(len, idx + 1), idx, inDays: s.cfg.inDays };
+  }
+  if (m.kind === 'pill') {
+    const s = pillStatus(st);
+    if (s.kind === 'empty') return null;
+    return { start: s.start, len: s.len, idx: s.day - 1, inDays: s.cfg.activeDays };
+  }
+  const p = statPrediction(st);
+  if (!p.lastStart && p.kind !== 'need') return null;
+  const eps = bleedEpisodes(st.days).filter((e) => e.start <= today);
+  if (!eps.length) return null;
+  const start = eps[eps.length - 1].start;
+  const len = p.cycleLength || st.settings.typicalCycle || 28;
+  const idx = diffDays(start, today);
+  return { start, len: Math.max(len, idx + 1), idx };
+}
+
+function cycleRing(st, preds, win) {
+  const R = 108; const C = 125; const W = 16;
+  const parts = [];
+  if (win) {
+    const gap = win.len > 40 ? 0.6 : 1.6; // gradi tra i segmenti
+    const step = 360 / win.len;
+    for (let i = 0; i < win.len; i++) {
+      const k = addKey(win.start, i);
+      const log = st.days[k] || {}; const p = preds[k] || {};
+      let color = 'var(--surface-3)';
+      if (win.inDays && i < win.inDays) color = 'var(--method-soft)';
+      if (p.fertile) color = 'var(--fertile-soft)';
+      if (p.ovulation) color = 'var(--fertile)';
+      if (p.bleed === 'possible' && k >= todayKey()) color = 'var(--period-soft)';
+      if (p.bleed === 'likely' && k >= todayKey()) color = 'var(--period-mid)';
+      if (['light', 'medium', 'heavy'].includes(log.flow)) color = 'var(--period)';
+      const a0 = (i * step + gap / 2 - 90) * Math.PI / 180; const a1 = ((i + 1) * step - gap / 2 - 90) * Math.PI / 180;
+      const x0 = C + R * Math.cos(a0); const y0 = C + R * Math.sin(a0); const x1 = C + R * Math.cos(a1); const y1 = C + R * Math.sin(a1);
+      parts.push(`<path d="M${x0.toFixed(2)} ${y0.toFixed(2)} A${R} ${R} 0 ${step - gap > 180 ? 1 : 0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}" stroke="${color}" stroke-width="${W}" fill="none"/>`);
+    }
+    const a = ((win.idx + 0.5) * step - 90) * Math.PI / 180;
+    parts.push(`<circle cx="${(C + R * Math.cos(a)).toFixed(2)}" cy="${(C + R * Math.sin(a)).toFixed(2)}" r="13" fill="var(--surface)" stroke="var(--text)" stroke-width="3"/>`);
+  } else {
+    parts.push(`<circle cx="${C}" cy="${C}" r="${R}" stroke="var(--surface-3)" stroke-width="${W}" fill="none" stroke-dasharray="2 6"/>`);
+  }
+  const el = h('div', { class: 'cyclering' });
+  el.innerHTML = `<svg viewBox="0 0 250 250" aria-hidden="true">${parts.join('')}</svg>`;
+  return el;
+}
+
+function heroCard(st, preds) {
+  const m = METHODS[st.settings.method];
+  const nb = nextBleed(st);
+  const win = cycleWindow(st);
+  const today = todayKey();
+  let kicker = 'Prossimo ciclo'; let big; let sub = null; let color = 'var(--text)';
+  switch (nb.kind) {
+    case 'ongoing': kicker = 'Ciclo'; big = `Giorno ${nb.day}`; color = 'var(--period)'; sub = 'Registra com\'è oggi'; break;
+    case 'range': {
+      const n = diffDays(today, nb.earliest);
+      big = n <= 0 ? 'Da oggi' : n === 1 ? 'Domani' : `Tra ${n} giorni`;
+      sub = rangeText(nb.earliest, nb.latest); color = 'var(--period)';
+      break;
+    }
+    case 'late': big = 'In ritardo'; sub = `di ${nb.daysLate} ${nb.daysLate === 1 ? 'giorno' : 'giorni'}`; color = 'var(--warn)'; break;
+    case 'varies': big = 'Irregolare'; sub = `Cicli tra ${nb.min} e ${nb.max} giorni`; break;
+    case 'continuous': kicker = m.label; big = win ? `Giorno ${win.idx + 1}` : '—'; sub = 'Nessuna pausa prevista'; break;
+    case 'none': kicker = 'Prossimo ciclo'; big = 'Pochi dati'; sub = 'Registra il metodo qui sotto'; break;
+    default: kicker = 'Previsioni'; big = win ? `Giorno ${win.idx + 1}` : 'Pochi dati'; sub = 'Segna i giorni di ciclo';
+  }
+  const basis = (nb.kind === 'range' || nb.kind === 'late') && nb.samples != null ? (nb.samples ? `Stima su ${nb.samples} ${nb.samples === 1 ? 'ciclo' : 'cicli'}` : 'Prima stima') : null;
+  const ring = cycleRing(st, preds, win);
+  ring.append(h('div', { class: 'center' },
+    h('div', { class: 'hero-kicker' }, kicker),
+    h('div', { class: 'hero-msg', style: { color } }, big),
+    sub ? h('div', { class: 'hero-sub' }, sub) : null,
+    basis ? h('div', { class: 'tiny faint', style: { marginTop: '6px' } }, basis) : null));
+  const legend = [];
+  if (win) {
+    legend.push(h('span', {}, h('i', { style: { background: 'var(--period)' } }), 'Ciclo'));
+    if (win.inDays) legend.push(h('span', {}, h('i', { style: { background: 'var(--method-soft)', boxShadow: 'inset 0 0 0 1px var(--method)' } }), m.kind === 'pill' ? 'Pillole attive' : m.item === 'anello' ? 'Anello' : 'Cerotto'));
+    if (m.kind === 'none' && st.settings.showFertile) legend.push(h('span', {}, h('i', { style: { background: 'var(--fertile-soft)', boxShadow: 'inset 0 0 0 1px var(--fertile)' } }), 'Fertile'));
+  }
+  return h('div', { class: 'card hero' },
+    ring,
+    legend.length ? h('div', { class: 'ring-legend' }, legend) : null,
+    h('div', { class: 'hero-actions' },
+      h('button', { class: 'btn ' + (nb.kind === 'ongoing' ? 'secondary' : 'period'), onclick: () => openDay(today, { onSaved: render }) },
+        icon(nb.kind === 'ongoing' ? 'edit' : 'drop'), nb.kind === 'ongoing' ? 'Aggiorna oggi' : 'Segna il ciclo')));
+}
+
+// ---------------------------------------------------------------- prossima azione del metodo
+function actionCard({ st, ic, tone = 'method', eyebrow, title, when, ev, buttons = [], extra }) {
+  const bell = ev && ev.at > new Date()
+    ? (ev.reminded
+      ? h('span', { class: 'tag method' }, icon('bellOn'), 'Avviso')
+      : h('button', { class: 'tag', style: { background: 'var(--brand-soft)', color: 'var(--brand)' }, onclick: () => remindEvent(ev, render) }, icon('bell'), 'Avvisami'))
+    : null;
+  return h('div', { class: 'card' },
+    h('div', { class: 'row', style: { alignItems: 'flex-start' } },
+      h('span', { class: 'badge ' + tone + (ev && ev.planned ? ' planned' : '') }, icon(ic)),
+      h('div', { style: { flex: 1, minWidth: 0 } },
+        eyebrow ? h('div', { class: 'eyebrow' }, eyebrow) : null,
+        h('h3', { style: { marginTop: '2px' } }, title),
+        when ? h('div', { class: 'muted small', style: { marginTop: '2px' } }, when) : null),
+      bell),
+    extra || null,
+    buttons.length ? h('div', { class: 'grid2', style: { marginTop: '14px', gridTemplateColumns: buttons.length === 1 ? '1fr' : '1fr 1fr' } }, buttons) : null);
+}
+
+function whenText(at) {
+  const n = diffDays(new Date(), at);
+  const d = n === 0 ? 'Oggi' : n === 1 ? 'Domani' : cap(fmtDay(at));
+  return `${d} alle ${fmtTime(at)}${n > 1 ? ` · tra ${n} giorni` : ''}`;
+}
+
+function methodCards(st) {
+  const id = st.settings.method;
+  const m = METHODS[id];
+  const out = [];
+  const planBtn = (type, at, label = 'Sposta') => h('button', { class: 'btn ghost small', style: { width: '100%' }, onclick: () => openEvent(at ? { key: dayKey(at), type, at, onDone: render, ...(at.id ? {} : {}) } : { onDone: render }) }, icon('calendar', 'sm'), label);
+  const editPlanned = (ev, label = 'Sposta') => h('button', { class: 'btn ghost small', style: { width: '100%' }, onclick: () => (ev.planned ? openEvent({ event: st.events.find((e) => e.id === ev.id), onDone: render }) : openEvent({ key: dayKey(ev.at), type: ev.type, at: ev.at, onDone: render })) }, icon('calendar', 'sm'), label);
+  const doneBtn = (type, label) => h('button', { class: 'btn method small', style: { width: '100%' }, onclick: () => logNow(type, render) }, icon('check', 'sm'), label);
+
+  // pianificati scaduti da confermare
+  for (const e of toConfirm(st)) {
+    out.push(actionCard({ st, ic: EVENT_ICON[e.type] || 'ring', tone: 'warn', eyebrow: 'Da confermare', title: `${eventName(id, e.type, false)}?`, when: `Pianificato ${['oggi', 'ieri'].includes(relDays(new Date(e.at))) ? relDays(new Date(e.at)) : fmtDay(e.at)} alle ${fmtTime(e.at)}`,
+      buttons: [h('button', { class: 'btn method small', style: { width: '100%' }, onclick: () => confirmPlanned(e, true, render) }, icon('check', 'sm'), 'Sì, fatto'),
+        h('button', { class: 'btn ghost small', style: { width: '100%' }, onclick: () => openEvent({ event: e, onDone: render }) }, 'Cambia ora')] }));
+  }
+
+  if (m.kind === 'device') {
+    const s = deviceStatus(st);
+    const cfg = s.cfg;
+    if (s.kind === 'empty') {
+      if (s.next) out.push(actionCard({ st, ic: EVENT_ICON[s.next.type], title: eventTitle(st, s.next.type), when: whenText(s.next.at), ev: s.next, buttons: [editPlanned(s.next)] }));
+      else out.push(actionCard({ st, ic: METHOD_ICON[id], eyebrow: m.label, title: 'Da dove partiamo?', when: 'Registra l\'ultimo inserimento o rimozione',
+        buttons: [h('button', { class: 'btn method small', style: { width: '100%' }, onclick: () => openEvent({ type: 'insert', onDone: render }) }, eventName(id, 'insert')),
+          h('button', { class: 'btn ghost small', style: { width: '100%' }, onclick: () => openEvent({ type: 'remove', onDone: render }) }, eventName(id, 'remove'))] }));
+      return out;
+    }
+    if (s.kind === 'out') {
+      const timer = h('div', { style: { fontSize: '34px', fontWeight: 760, letterSpacing: '-.02em', fontVariantNumeric: 'tabular-nums' } }, fmtDuration(s.outFor));
+      tick = setInterval(() => { timer.textContent = fmtDuration(Date.now() - s.outSince); }, 15000);
+      const pct = Math.min(100, (s.outFor / s.outLimit) * 100);
+      out.push(actionCard({ st, ic: 'alert', tone: s.outOver ? 'period' : 'warn', eyebrow: m.ev.out, title: 'Fuori da', when: `dalle ${fmtTime(s.outSince)} · limite ${cfg.outLimitHours} ore`,
+        extra: h('div', { style: { marginTop: '12px' } }, timer, h('div', { class: 'bar', style: { gridTemplateColumns: '1fr', marginTop: '8px' } }, h('div', { class: 'track' }, h('span', { class: 'fill ' + (s.outOver ? 'period' : ''), style: { width: pct + '%', background: s.outOver ? '' : 'var(--warn)' } })))),
+        buttons: [doneBtn('back', m.act.back)] }));
+      if (s.outOver) out.push(alertBox('danger', 'alert', 'Oltre il limite.', m.outMsg(cfg.outLimitHours)));
+      return out;
+    }
+    const nt = s.next.type === 'change-cycle' ? 'change' : s.next.type;
+    const eyebrow = s.kind === 'in' ? `${m.item === 'anello' ? 'Anello' : 'Cerotto'} · settimana ${s.week}` : `Pausa · giorno ${s.day} di ${cfg.breakDays}`;
+    const late = s.urgency === 'late' || s.urgency === 'danger';
+    out.push(actionCard({ st, ic: EVENT_ICON[nt], tone: late ? 'warn' : nt === 'remove' ? 'period' : 'method', eyebrow, title: eventTitle(st, nt), when: (late ? 'Era previsto ' : '') + whenText(s.next.at), ev: s.next,
+      buttons: [doneBtn(nt === 'change' && cfg.mode === 'continuous' && !cfg.changeEvery ? 'insert' : nt, 'Fatto ora'), editPlanned(s.next, s.next.planned ? 'Sposta' : 'Pianifica')] }));
+    if (s.kind === 'in') out.push(h('button', { class: 'btn ghost', style: { marginTop: '10px' }, onclick: () => logNow('out', render) }, icon('alert'), m.act.out));
+    if (s.urgency === 'danger') out.push(alertBox('danger', 'alert', 'Attenzione.', m.lateMsg));
+    if (s.kind === 'break' && s.urgency === 'late') out.push(alertBox('danger', 'alert', `Pausa oltre ${cfg.breakDays} giorni.`, 'Ricomincia subito e usa il preservativo per 7 giorni.'));
+    return out;
+  }
+
+  if (m.kind === 'pill') {
+    const s = pillStatus(st);
+    if (s.kind === 'empty') {
+      out.push(actionCard({ st, ic: 'pill', eyebrow: m.label, title: 'Quando hai iniziato il blister?', buttons: [h('button', { class: 'btn method small', style: { width: '100%' }, onclick: () => openEvent({ type: 'pack', onDone: render }) }, 'Registra il blister')] }));
+      return out;
+    }
+    if (s.active) {
+      const taken = s.takenToday;
+      out.push(actionCard({ st, ic: taken ? 'check' : 'pill', tone: taken ? 'method' : s.late ? 'warn' : 'brand', eyebrow: `Blister · giorno ${s.day} di ${s.cfg.activeDays}`, title: taken ? 'Pillola presa' : 'Pillola di oggi', when: taken ? `Alle ${fmtTime(taken.at)}` : `Entro le ${st.settings.reminderTime}`,
+        buttons: taken ? [] : [doneBtn('pill', 'Presa')] }));
+      if (s.late) out.push(alertBox('danger', 'alert', `Oltre ${s.cfg.lateHours} ore di ritardo.`, 'Prendila subito e controlla il foglietto.'));
+      if (s.missed) out.push(alertBox('', 'info', `${s.missed} ${s.missed === 1 ? 'giorno' : 'giorni'} senza pillola registrata`, 'in questo blister.'));
+    } else {
+      const nx = upcomingEvents(st, 3).find((e) => e.type === 'pack') || { type: 'pack', at: s.nextPack };
+      out.push(actionCard({ st, ic: 'pill', eyebrow: `Pausa · giorno ${s.day - s.cfg.activeDays} di ${s.cfg.breakDays}`, title: 'Nuovo blister', when: whenText(nx.at), ev: nx, buttons: [doneBtn('pack', 'Iniziato ora'), editPlanned(nx, nx.planned ? 'Sposta' : 'Pianifica')] }));
+    }
+    return out;
+  }
+
+  if (m.kind === 'interval') {
+    const s = intervalStatus(st);
+    if (s.kind === 'empty') {
+      if (s.next) out.push(actionCard({ st, ic: METHOD_ICON[id], title: eventTitle(st, 'dose'), when: whenText(s.next.at), ev: s.next, buttons: [editPlanned(s.next)] }));
+      else out.push(actionCard({ st, ic: METHOD_ICON[id], eyebrow: m.label, title: 'Quando l\'ultima volta?', buttons: [h('button', { class: 'btn method small', style: { width: '100%' }, onclick: () => openEvent({ type: 'dose', onDone: render }) }, m.act.dose)] }));
+      return out;
+    }
+    const ev = s.planned || { type: 'dose', at: s.due };
+    const long = s.cfg.everyDays > 180;
+    out.push(actionCard({ st, ic: METHOD_ICON[id], tone: s.urgency === 'late' ? 'warn' : 'method', eyebrow: m.label, title: eventTitle(st, 'dose'),
+      when: long ? `${cap(fmtDay(s.due, { year: true, weekday: false }))} · ${relDays(s.due)}` : whenText(s.due), ev,
+      buttons: [h('button', { class: 'btn method small', style: { width: '100%' }, onclick: () => openEvent({ type: 'dose', onDone: render }) }, icon('check', 'sm'), 'Fatta'), editPlanned(ev, ev.planned ? 'Sposta' : 'Pianifica')] }));
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- in arrivo
+function upcomingList(st) {
+  const m = METHODS[st.settings.method];
+  const evs = m.kind === 'none' ? [] : upcomingEvents(st, 4).slice(1, 4);
+  const nb = nextBleed(st);
+  const items = evs.map((e) => ({ at: e.at, ic: e.type === 'break' ? 'drop' : EVENT_ICON[e.type] || 'ring', tone: e.type === 'remove' || e.type === 'break' ? 'period' : 'method', title: eventTitle(st, e.type), sub: `${cap(fmtDay(e.at))}, ${fmtTime(e.at)}`, planned: e.planned, reminded: e.reminded, ev: e }));
+  if (nb.kind === 'range' && diffDays(todayKey(), nb.earliest) > 0) items.push({ at: fromKey(nb.earliest), ic: 'drop', tone: 'period', title: 'Ciclo previsto', sub: rangeText(nb.earliest, nb.latest) });
+  if (!items.length) return null;
+  items.sort((a, b) => a.at - b.at);
+  return [
+    h('div', { class: 'section' }, h('h2', {}, 'In arrivo'), m.kind !== 'none' ? h('button', { class: 'link small', onclick: offerReminders }, icon('bell', 'xs'), 'Promemoria') : null),
+    h('div', { class: 'list' }, items.map((it) => h('button', { class: 'item', onclick: () => openCal(dayKey(it.at)) },
+      h('span', { class: 'badge sm ' + it.tone + (it.planned ? ' planned' : '') }, icon(it.ic, 'sm')),
+      h('span', { class: 'txt' }, h('div', { class: 't' }, it.title), h('div', { class: 's' }, it.sub)),
+      it.reminded ? h('span', { style: { color: 'var(--brand)' } }, icon('bellOn', 'sm')) : null,
+      h('span', { class: 'muted small' }, relDays(it.at))))),
+  ];
+}
+
+// ---------------------------------------------------------------- oggi
+function todayTiles(st) {
   const d = st.days[todayKey()];
   const bits = [];
   if (d) {
     if (d.flow && d.flow !== 'none') bits.push(FLOW_LABEL[d.flow]);
-    if (d.symptoms && d.symptoms.length) bits.push(d.symptoms.slice(0, 3).join(', ') + (d.symptoms.length > 3 ? '…' : ''));
-    if (d.moods && d.moods.length) bits.push(d.moods.join(', '));
-    if (d.pain) bits.push(`dolore ${d.pain}/10`);
+    if (d.symptoms?.length) bits.push(...d.symptoms);
+    if (d.moods?.length) bits.push(...d.moods);
   }
   return h('button', { class: 'card row', style: { width: '100%', textAlign: 'left', marginTop: '12px' }, onclick: () => openDay(todayKey(), { onSaved: render }) },
-    h('div', { style: { flex: 1 } }, h('h3', {}, 'Oggi'), h('p', { class: 'muted small' }, bits.length ? bits.join(' · ') : 'Ciclo, sintomi, umore')),
-    h('span', { class: 'btn small' }, d ? 'Modifica' : 'Registra'));
+    h('span', { class: 'badge brand' }, icon('note')),
+    h('div', { style: { flex: 1, minWidth: 0 } }, h('h3', {}, 'Come stai oggi?'), h('p', { class: 'muted small', style: { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, bits.length ? bits.join(', ') : 'Sintomi, umore, note')),
+    h('span', { class: 'icon-btn', style: { width: '34px', height: '34px', boxShadow: 'none', background: 'var(--brand-soft)', color: 'var(--brand)' } }, icon(d ? 'edit' : 'plus', 'sm')));
 }
 
 function tips(st) {
   const out = [];
   const m = METHODS[st.settings.method];
   const n = st.settings.supply[st.settings.method];
-  if (typeof n === 'number' && n <= 1 && m.items) out.push(alert('info', n === 0 ? `${m.items[0].toUpperCase() + m.items.slice(1)} finiti.` : `Ultimo ${m.item}.`, 'Ricordati la ricetta.'));
+  if (typeof n === 'number' && n <= 1 && m.items) out.push(alertBox('info', 'box', n === 0 ? `${cap(m.items)} finiti.` : `Ultimo ${m.item}.`, 'Ricordati la ricetta.'));
   const last = st.lastBackup ? new Date(st.lastBackup) : null;
   if (Object.keys(st.days).length + st.events.length > 10 && (!last || Date.now() - last > 30 * 86400000)) {
-    out.push(h('button', { class: 'alert info', style: { width: '100%', textAlign: 'left' }, onclick: () => go('settings') }, h('b', {}, 'Fai un backup.'), ' Altro → Backup'));
+    out.push(h('button', { class: 'alert info', onclick: () => go('settings') }, icon('download'), h('div', {}, h('b', {}, 'Fai un backup.'), ' Da Altro')));
   }
   return out.length ? h('div', { style: { marginTop: '12px' } }, out) : null;
 }
 
 function today() {
   const st = store.get();
-  const m = METHODS[st.settings.method];
-  const upcoming = m.kind === 'device' || m.kind === 'interval' ? upcomingEvents(st, 3) : m.kind === 'pill' ? upcomingEvents(st, 2) : [];
-  const hero = m.kind === 'device' ? deviceHero(st) : m.kind === 'pill' ? pillHero(st) : m.kind === 'interval' ? intervalHero(st) : null;
+  const preds = predictions(st, 60);
+  const now = new Date();
   return h('div', {},
-    h('div', { class: 'hello' }, greeting(st.profile.name)),
-    h('h1', { class: 'title' }, fmtDay(new Date())),
-    hero,
-    periodCard(st),
+    h('div', { class: 'eyebrow' }, `${WEEKDAYS[now.getDay()]} ${now.getDate()} ${MONTHS[now.getMonth()]}`),
+    h('h1', { class: 'title' }, st.profile.name ? `Ciao ${st.profile.name}` : 'Ciao'),
+    weekStrip(st, preds),
+    heroCard(st, preds),
+    h('div', { class: 'stack', style: { marginTop: '12px' } }, methodCards(st)),
+    todayTiles(st),
     tips(st),
-    todaySummary(st),
-    h('div', { class: 'section-title' }, 'Questa settimana'),
-    weekStrip(st),
-    upcoming.length ? [
-      h('div', { class: 'section-title row between' }, h('span', {}, 'In arrivo'), h('button', { class: 'link small', style: { textTransform: 'none', letterSpacing: 0 }, onclick: offerReminders }, 'Promemoria')),
-      h('div', { class: 'list' }, upcoming.map((e) => h('div', { class: 'item' },
-        h('i', { class: 'mk ' + (MARK[e.type] || '') }),
-        h('span', { class: 'txt' }, h('div', { class: 't' }, eventTitle(st, e.type)), h('div', { class: 's' }, `${fmtDay(e.at)}, ${fmtTime(e.at)}`)),
-        h('span', { class: 'muted small' }, relDays(e.at))))),
-    ] : null,
+    upcomingList(st),
   );
 }
 
@@ -260,7 +333,8 @@ function onboarding() {
   let step = 0;
   const box = h('div', { class: 'onb' });
   const steps = () => h('div', { class: 'steps' }, [0, 1, 2, 3].map((i) => h('i', { class: i <= step ? 'on' : '' })));
-  const choice = (sel, val, t, sub, onPick) => h('button', { class: 'choice', 'aria-pressed': String(sel === val), onclick: () => { onPick(val); draw(); } },
+  const choice = (sel, val, t, sub, onPick, ic) => h('button', { class: 'choice', 'aria-pressed': String(sel === val), onclick: () => { onPick(val); draw(); } },
+    ic ? h('span', { class: 'badge method' }, icon(ic)) : null,
     h('span', {}, h('div', { class: 't' }, t), sub ? h('div', { class: 's' }, sub) : null));
   const nav = (next, back) => [h('div', { class: 'spacer' }), h('button', { class: 'btn', onclick: next }, 'Continua'), back ? h('button', { class: 'btn ghost', onclick: back }, 'Indietro') : null];
   const dt = (label, key) => {
@@ -286,7 +360,7 @@ function onboarding() {
       ];
     } else if (step === 1) {
       content = [steps(), h('h1', {}, 'Che metodo usi?'),
-        h('div', { class: 'stack', style: { gap: '8px' } }, METHOD_ORDER.map((id) => choice(draft.method, id, METHODS[id].label, METHODS[id].hint, (v) => { draft.method = v; }))),
+        h('div', { class: 'stack', style: { gap: '8px' } }, METHOD_ORDER.map((id) => choice(draft.method, id, METHODS[id].label, METHODS[id].hint, (v) => { draft.method = v; }, METHOD_ICON[id]))),
         ...nav(() => { step = 2; draw(); }, () => { step = 0; draw(); })];
     } else if (step === 2) {
       const time = h('input', { type: 'time', class: 'field', value: draft.reminderTime });
@@ -328,9 +402,10 @@ function onboarding() {
       content.push(...nav(() => { step = 3; draw(); }, () => { step = 1; draw(); }));
     } else {
       content = [steps(), h('h1', {}, 'Pronta'),
-        h('div', { class: 'card' }, h('h3', {}, 'Privacy'), h('p', { class: 'muted small' }, 'Niente account né server. Ogni tanto fai un backup da Altro.')),
-        h('div', { class: 'card' }, h('h3', {}, 'Promemoria'), h('p', { class: 'muted small' }, 'Arrivano tramite il Calendario di iPhone: dopo ogni registrazione ti propongo di aggiungerli.')),
-        h('div', { class: 'card' }, h('h3', {}, 'Non è un dispositivo medico'), h('p', { class: 'muted small' }, 'Per i dubbi vale il parere di medico o farmacista.')),
+        h('div', { class: 'list' },
+          h('div', { class: 'item' }, h('span', { class: 'badge brand' }, icon('lock')), h('span', { class: 'txt' }, h('div', { class: 't' }, 'Dati solo sul telefono'), h('div', { class: 's' }, 'Niente account. Fai un backup ogni tanto.'))),
+          h('div', { class: 'item' }, h('span', { class: 'badge method' }, icon('calendar')), h('span', { class: 'txt' }, h('div', { class: 't' }, 'Pianifica dal calendario'), h('div', { class: 's' }, 'Ogni evento futuro può avere il suo avviso.'))),
+          h('div', { class: 'item' }, h('span', { class: 'badge warn' }, icon('info')), h('span', { class: 'txt' }, h('div', { class: 't' }, 'Non è un dispositivo medico'), h('div', { class: 's' }, 'Per i dubbi senti medico o farmacista.')))),
         h('div', { class: 'spacer' }),
         h('button', { class: 'btn', onclick: finish }, 'Inizia'),
         h('button', { class: 'btn ghost', onclick: () => { step = 2; draw(); } }, 'Indietro')];

@@ -35,7 +35,7 @@ export function reminderPlan(state, { months = 12, includePeriod = true } = {}) 
   if (m.kind !== 'none') {
     for (const e of upcomingEvents(state, 60)) {
       if (e.at > until) break;
-      items.push({ kind: 'event', type: e.type, at: e.at, title: eventTitle(state, e.type) });
+      items.push({ kind: 'event', type: e.type, at: e.at, title: eventTitle(state, e.type), id: e.id });
     }
   }
   if (m.kind === 'pill') {
@@ -49,11 +49,11 @@ export function reminderPlan(state, { months = 12, includePeriod = true } = {}) 
   return items.sort((a, b) => (a.kind === 'daily' ? -1 : b.kind === 'daily' ? 1 : a.at - b.at));
 }
 
-export function buildIcs(state, opts = {}) {
+export function buildIcs(state, opts = {}, items = reminderPlan(state, opts)) {
   const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Ciclica//IT', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH'];
-  for (const it of reminderPlan(state, opts)) {
+  for (const it of items) {
     if (it.kind === 'event') {
-      lines.push(...vevent({ uid: `${state.settings.method}-${it.type}-${it.at.getTime()}`, start: it.at, title: it.title, early: 60 }));
+      lines.push(...vevent({ uid: it.id || `${state.settings.method}-${it.type}-${it.at.getTime()}`, start: it.at, title: it.title, early: 60 }));
     } else if (it.kind === 'period') {
       // evento di tutto il giorno, avviso la sera prima
       lines.push(...vevent({ uid: `period-${dayKey(it.at)}`, start: it.at, title: it.title, allDay: true, early: 4 * 60 }));
@@ -75,8 +75,8 @@ export function buildIcs(state, opts = {}) {
 }
 
 // Su iOS si apre un URL servito come text/calendar: iPhone propone "Aggiungi tutti".
-export async function openIcs(state, opts) {
-  const body = buildIcs(state, opts);
+export async function openIcs(state, opts, items) {
+  const body = buildIcs(state, opts, items);
   const url = new URL('promemoria.ics', location.href).href;
   if ('caches' in window && navigator.serviceWorker && navigator.serviceWorker.controller) {
     const cache = await caches.open('ciclica-dynamic');
@@ -88,4 +88,14 @@ export async function openIcs(state, opts) {
   a.href = URL.createObjectURL(new Blob([body], { type: 'text/calendar' }));
   a.download = 'promemoria.ics';
   document.body.appendChild(a); a.click(); a.remove();
+}
+
+// Avviso per uno o più eventi precisi (es. appena pianificati)
+export function openEventsIcs(state, events, { period = false } = {}) {
+  const items = events.map((e) => ({ kind: 'event', type: e.type, at: new Date(e.at), title: eventTitle(state, e.type), id: e.id }));
+  if (period) {
+    const nb = nextBleed(state);
+    if (nb.kind === 'range') items.push({ kind: 'period', at: fromKey(nb.earliest), title: 'Ciclo previsto' });
+  }
+  return openIcs(state, {}, items);
 }
