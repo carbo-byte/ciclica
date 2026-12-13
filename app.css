@@ -475,3 +475,40 @@ button.alert { font: inherit; color: inherit; }
 .item.sub { padding-left: 58px; }
 .hero-actions .btn { min-height: 48px; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* =========================================================================
+   Altro: impostazioni in stile iOS, leggere
+   Un solo elemento in evidenza (la card profilo), righe tutte uguali.
+   ========================================================================= */
+.settings .title { margin-bottom: 16px; }
+.set-profile { display: flex; align-items: center; gap: 14px; width: 100%; padding: 16px; border-radius: var(--r-lg); background: var(--surface); box-shadow: var(--shadow); text-align: left; transition: transform .12s var(--ease), background-color .15s ease; }
+.set-profile:active { transform: scale(.98); }
+.set-avatar { width: 56px; height: 56px; border-radius: 50%; flex: none; display: flex; align-items: center; justify-content: center; background: var(--method-soft); color: var(--method-ink); box-shadow: inset 0 0 0 3px var(--surface), 0 0 0 2px var(--method-soft); }
+.set-profile .txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.set-profile .name { font-family: var(--round); font-size: 21px; font-weight: 740; letter-spacing: -.015em; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.set-profile .meta { font-size: 14.5px; color: var(--text-2); }
+.set-profile .chev, .set-row .chev { color: var(--text-3); display: inline-flex; flex: none; }
+
+.set-group { margin-top: 26px; }
+.set-label { font-size: 14px; font-weight: 600; color: var(--text-2); margin: 0 4px 8px; letter-spacing: 0; }
+.set-list { background: var(--surface); border-radius: 20px; box-shadow: var(--shadow); overflow: hidden; }
+.set-row { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 8px 14px; text-align: left; font-size: 16px; transition: background-color .15s ease; }
+button.set-row:active, label.set-row:active { background: var(--surface-2); }
+.set-row + .set-row::before { content: ""; position: absolute; top: 0; right: 0; left: 56px; border-top: 1px solid var(--line); }
+.set-row:not(:has(.set-ic)) + .set-row::before, .set-row:not(:has(.set-ic))::before { left: 14px; }
+.set-ic { width: 30px; height: 30px; border-radius: 9px; flex: none; display: inline-flex; align-items: center; justify-content: center; background: var(--brand-soft); color: var(--brand-ink); }
+.set-ic .ic { width: 18px; height: 18px; }
+.set-row .t { flex: 1; min-width: 0; font-weight: 400; }
+.set-row .v { color: var(--text-2); font-size: 15px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.set-field { border: 0; background: transparent; color: var(--text-2); font-size: 15px; text-align: right; padding: 8px 2px; min-height: 40px; max-width: 170px; font-variant-numeric: tabular-nums; }
+select.set-field { -webkit-appearance: none; appearance: none; padding-right: 20px; background: no-repeat right 2px center / 12px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5l3 3 3-3' fill='none' stroke='%23887' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); text-align-last: right; }
+input.set-field.num { width: 64px; background: var(--surface-2); border-radius: 10px; text-align: center; padding: 8px 6px; color: var(--text); }
+input.set-field.wide { max-width: 190px; }
+input[type="time"].set-field { -webkit-appearance: none; appearance: none; }
+.set-row .switch { margin-left: auto; }
+.set-danger { margin-top: 26px; }
+.set-row.danger { justify-content: center; }
+.set-row.danger .t { flex: none; color: var(--danger); font-weight: 600; text-align: center; }
+.set-note { font-size: 13.5px; color: var(--text-2); margin: 8px 4px 0; text-wrap: pretty; }
+.set-foot { font-size: 13px; color: var(--text-2); text-align: center; margin: 18px 0 0; line-height: 1.5; }
+.sheet .set-group:first-of-type { margin-top: 22px; }

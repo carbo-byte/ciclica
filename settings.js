@@ -34,87 +34,152 @@ function select(options, value, onChange) {
   return el;
 }
 
+// ---------------- Righe della schermata Altro ----------------
+// Una riga: icona in riquadro tenue (sempre lo stesso tono), titolo, valore grigio, chevron o controllo.
+function row({ ic, t, value, right, onclick, danger = false, label }) {
+  if (right && /^(INPUT|SELECT)$/.test(right.tagName) && !right.getAttribute('aria-label')) right.setAttribute('aria-label', label || t);
+  const tag = onclick ? 'button' : right && right.tagName === 'INPUT' && right.type === 'checkbox' ? 'label' : 'div';
+  return h(tag, { class: 'set-row' + (danger ? ' danger' : ''), onclick },
+    ic ? h('span', { class: 'set-ic' }, icon(ic, 'sm')) : null,
+    h('span', { class: 't' }, t),
+    value != null && value !== '' ? h('span', { class: 'v' }, value) : null,
+    right || null,
+    onclick && !danger ? h('span', { class: 'chev', 'aria-hidden': 'true' }, icon('chevR', 'sm')) : null);
+}
+const group = (title, ...rows) => {
+  const list = rows.flat().filter(Boolean);
+  if (!list.length) return null;
+  return h('section', { class: 'set-group' }, title ? h('h2', { class: 'set-label' }, title) : null, h('div', { class: 'set-list' }, list));
+};
+
+// Riassunto breve dello schema del metodo (valore della riga)
+function schemeText(m, cfg) {
+  if (m.kind === 'device') return cfg.mode === 'continuous' ? 'Continuo' : `${cfg.inDays} + ${cfg.breakDays}`;
+  if (m.kind === 'pill') return cfg.breakDays > 0 ? `${cfg.activeDays} + ${cfg.breakDays}` : 'Senza pausa';
+  if (m.kind === 'interval') return cfg.everyDays > 180 ? `${Math.round(cfg.everyDays / 365)} anni` : `${Math.round(cfg.everyDays / 7)} settimane`;
+  return '';
+}
+
 export function renderSettings() {
   const st = store.get();
   const id = st.settings.method;
   const m = METHODS[id];
   const cfg = cfgOf(st);
   const set = (fn, msg) => { store.update(fn); if (msg) toast(msg); };
-  const setCfg = (k, v) => set((s) => { s.settings.methods[id] = { ...(s.settings.methods[id] || {}), [k]: v }; }, 'Salvato');
 
-  const timeIn = h('input', { type: 'time', value: st.settings.reminderTime });
+  const timeIn = h('input', { type: 'time', class: 'set-field', value: st.settings.reminderTime });
   timeIn.addEventListener('change', () => set((s) => { s.settings.reminderTime = timeIn.value; }, 'Salvato'));
-
-  const nameIn = h('input', { type: 'text', value: st.profile.name, placeholder: 'Nome', style: { maxWidth: '150px', textAlign: 'right', background: 'var(--surface-2)', border: 0, borderRadius: '10px', padding: '7px 10px' } });
-  nameIn.addEventListener('change', () => set((s) => { s.profile.name = nameIn.value.trim(); }, 'Salvato'));
 
   const fertile = h('input', { type: 'checkbox', class: 'switch', checked: st.settings.showFertile });
   fertile.addEventListener('change', () => set((s) => { s.settings.showFertile = fertile.checked; }));
 
-  const methodRows = [];
-  if (m.kind === 'device') {
-    if (id === 'ring') methodRows.push(item({ sub: true, t: 'Schema', right: select([['standard', '21 + 7 pausa'], ['continuous', 'Continuo']], cfg.mode, (v) => setCfg('mode', v)) }));
-    methodRows.push(
-      item({ sub: true, t: 'Giorni di utilizzo', right: numberInput(cfg.inDays, 7, 35, (n) => setCfg('inDays', n || m.defaults.inDays)) }),
-      item({ sub: true, t: 'Giorni di pausa', right: numberInput(cfg.breakDays, 0, 7, (n) => setCfg('breakDays', n ?? 7)) }),
-      item({ sub: true, t: 'Limite fuori (ore)', right: numberInput(cfg.outLimitHours, 1, 48, (n) => setCfg('outLimitHours', n || m.defaults.outLimitHours)) }));
-  } else if (m.kind === 'pill') {
-    const ptype = cfg.breakDays > 0 ? 'combined' : cfg.lateHours <= 3 ? 'pop' : 'deso';
-    methodRows.push(item({ sub: true, t: 'Tipo', right: select([['combined', 'Combinata'], ['deso', 'Desogestrel'], ['pop', 'Minipillola 3 ore']], ptype, (v) => {
-      const presets = { combined: { activeDays: 21, breakDays: 7, lateHours: 12 }, deso: { activeDays: 28, breakDays: 0, lateHours: 12 }, pop: { activeDays: 28, breakDays: 0, lateHours: 3 } };
-      set((x) => { x.settings.methods.pill = { ...(x.settings.methods.pill || {}), ...presets[v] }; }, 'Salvato'); rerender();
-    }) }));
-    methodRows.push(
-      item({ sub: true, t: 'Giorni di pillola', right: numberInput(cfg.activeDays, 1, 365, (n) => setCfg('activeDays', n || 21)) }),
-      item({ sub: true, t: 'Giorni di pausa', right: numberInput(cfg.breakDays, 0, 7, (n) => setCfg('breakDays', n ?? 7)) }),
-      item({ sub: true, t: 'Ritardo massimo (ore)', right: numberInput(cfg.lateHours, 1, 36, (n) => setCfg('lateHours', n || 12)) }));
-  } else if (m.kind === 'interval') {
-    const long = cfg.everyDays > 180;
-    methodRows.push(long
-      ? item({ sub: true, t: 'Durata (anni)', right: numberInput(Math.round(cfg.everyDays / 365), 1, 12, (n) => setCfg('everyDays', (n || 5) * 365)) })
-      : item({ sub: true, t: 'Ogni (settimane)', right: numberInput(Math.round(cfg.everyDays / 7), 1, 26, (n) => setCfg('everyDays', (n || 12) * 7)) }));
-  }
-  methodRows.push(item({ ic: 'book', tone: 'fertile', t: 'Guida al metodo', s: 'Cosa fare se…, segnali d\'allarme', onclick: () => import('./app.js').then((x) => x.openGuide()) }));
-  if (m.items) methodRows.push(item({ ic: 'box', t: `${m.items[0].toUpperCase() + m.items.slice(1)} rimasti`, right: numberInput(st.settings.supply[id], 0, 30, (n) => set((s) => { s.settings.supply[id] = n; })) }));
-  if (m.kind !== 'none') { const n = st.events.filter((e) => e.method === id && e.type !== 'pill').length; methodRows.push(item({ ic: 'table', t: 'Storico', s: n === 1 ? '1 evento' : `${n} eventi`, onclick: eventsSheet })); }
+  const theme = select([['auto', 'Automatico'], ['light', 'Chiaro'], ['dark', 'Scuro']], st.settings.theme, (v) => { set((s) => { s.settings.theme = v; }); applyTheme(); });
+  theme.classList.add('set-field');
 
-  return h('div', {},
+  const nEv = st.events.filter((e) => e.method === id && e.type !== 'pill').length;
+  const supply = st.settings.supply[id];
+  const hasCfg = m.kind !== 'none';
+
+  return h('div', { class: 'settings' },
     h('h1', { class: 'title' }, 'Altro'),
 
-    h('div', { class: 'section-title' }, 'Metodo'),
-    h('div', { class: 'list' },
-      item({ ic: METHOD_ICON[id], tone: 'method', t: 'Metodo', right: select(METHOD_ORDER.map((k) => [k, METHODS[k].label]), id, (v) => { set((s) => { s.settings.method = v; s.methodHistory.push({ method: v, from: todayKey() }); }, 'Metodo aggiornato'); rerender(); }) }),
-      methodRows,
-      m.kind === 'none' ? item({ ic: 'sparkle', tone: 'fertile', t: 'Finestra fertile', right: fertile }) : null),
+    // profilo e metodo: l'unico elemento in evidenza
+    h('button', { class: 'set-profile', onclick: profileSheet, 'aria-label': `${st.profile.name || 'Profilo'}, ${m.label}. Modifica nome e metodo` },
+      h('span', { class: 'set-avatar' }, icon(METHOD_ICON[id], 'lg')),
+      h('span', { class: 'txt' },
+        h('span', { class: 'name' }, st.profile.name || 'Il tuo profilo'),
+        h('span', { class: 'meta' }, m.label)),
+      h('span', { class: 'chev', 'aria-hidden': 'true' }, icon('chevR', 'sm'))),
 
-    h('div', { class: 'section-title' }, 'Promemoria'),
-    h('div', { class: 'list' },
-      item({ ic: 'calendar', tone: 'brand', t: 'Aggiungi al Calendario', s: 'Prossimi 12 mesi', onclick: remindersSheet }),
-      item({ ic: 'clock', t: 'Orario abituale', right: timeIn })),
+    group('Metodo e promemoria',
+      hasCfg ? row({ ic: 'gear', t: 'Schema e scorte', value: schemeText(m, cfg), onclick: methodSheet }) : null,
+      hasCfg ? row({ ic: 'book', t: 'Guida al metodo', onclick: () => import('./app.js').then((x) => x.openGuide()) }) : null,
+      hasCfg ? row({ ic: 'calendar', t: 'Storico', value: String(nEv), onclick: eventsSheet }) : null,
+      row({ ic: 'bell', t: 'Promemoria nel Calendario', onclick: remindersSheet }),
+      row({ ic: 'clock', t: 'Orario abituale', right: timeIn })),
 
-    h('div', { class: 'section-title' }, 'Generale'),
-    h('div', { class: 'list' },
-      item({ ic: 'user', t: 'Nome', right: nameIn }),
-      item({ ic: 'moon', t: 'Tema', right: select([['auto', 'Automatico'], ['light', 'Chiaro'], ['dark', 'Scuro']], st.settings.theme, (v) => { set((s) => { s.settings.theme = v; }); applyTheme(); }) })),
+    m.kind === 'none' ? group('Previsioni', row({ ic: 'sparkle', t: 'Mostra finestra fertile', right: fertile })) : null,
 
-    h('div', { class: 'section-title' }, 'Dati'),
-    h('div', { class: 'list' },
-      item({ ic: 'lock', t: 'Codice di blocco', s: st.settings.pinHash ? 'Attivo' : null, onclick: pinSheet }),
-      item({ ic: 'download', tone: 'brand', t: 'Backup', s: st.lastBackup ? `Ultimo ${fmtDay(st.lastBackup)}` : 'Mai fatto', onclick: exportBackup }),
-      item({ ic: 'upload', t: 'Ripristina backup', onclick: importBackup }),
-      item({ ic: 'table', t: 'Esporta CSV', onclick: exportCsv }),
-      item({ ic: 'trash', tone: 'period', t: 'Cancella tutti i dati', onclick: async () => {
+    group('Dati e backup',
+      row({ ic: 'download', t: 'Fai un backup', value: st.lastBackup ? fmtShortDay(st.lastBackup) : 'Mai', onclick: exportBackup }),
+      row({ ic: 'upload', t: 'Ripristina backup', onclick: importBackup }),
+      row({ ic: 'table', t: 'Esporta CSV', onclick: exportCsv }),
+      row({ ic: 'lock', t: 'Codice di blocco', value: st.settings.pinHash ? 'Attivo' : 'No', onclick: pinSheet })),
+
+    group('App',
+      row({ ic: 'moon', t: 'Tema', right: theme }),
+      row({ ic: 'phone', t: 'Installa sulla Home', onclick: installSheet })),
+
+    h('div', { class: 'set-list set-danger' },
+      row({ t: 'Cancella tutti i dati', danger: true, onclick: async () => {
         if (await confirmSheet({ title: 'Cancellare tutti i dati?', text: 'Eventi, diario e impostazioni spariscono da questo iPhone. Non si può annullare.', ok: 'Cancella tutto', danger: true })) {
           store.resetAll(); toast('Dati cancellati'); rerender();
         }
       } })),
-    h('p', { class: 'muted tiny', style: { margin: '8px 6px 0' } }, 'I dati sono solo su questo iPhone.'),
 
-    h('div', { class: 'section-title' }, 'App'),
-    h('div', { class: 'list' },
-      item({ ic: 'phone', t: 'Installa sulla Home', onclick: installSheet })),
-    h('p', { class: 'muted tiny', style: { textAlign: 'center', margin: '22px 0 0' } }, 'Ciclica 3.0 · non sostituisce il parere medico'),
+    h('p', { class: 'set-foot' }, 'I dati restano solo su questo iPhone.', h('br'), 'Ciclica 3.0 · non sostituisce il parere medico'),
   );
+}
+
+const fmtShortDay = (d) => { const n = Math.round((Date.now() - new Date(d)) / 864e5); return n <= 0 ? 'Oggi' : n === 1 ? 'Ieri' : n < 30 ? `${n} giorni fa` : fmtDay(d); };
+
+// ---------------- Profilo: nome e metodo ----------------
+function profileSheet() {
+  const st = store.get();
+  sheet((s) => {
+    const nameIn = h('input', { type: 'text', class: 'set-field wide', value: st.profile.name, placeholder: 'Facoltativo', autocomplete: 'given-name' });
+    nameIn.addEventListener('change', () => { store.update((x) => { x.profile.name = nameIn.value.trim(); }); rerender(); });
+    const method = select(METHOD_ORDER.map((k) => [k, METHODS[k].label]), st.settings.method, (v) => {
+      store.update((x) => { x.settings.method = v; x.methodHistory.push({ method: v, from: todayKey() }); });
+      toast('Metodo aggiornato'); rerender();
+    });
+    method.classList.add('set-field');
+    return h('div', {},
+      sheetHead('Profilo', s.close),
+      h('div', { class: 'set-list' },
+        row({ ic: 'user', t: 'Nome', right: nameIn }),
+        row({ ic: METHOD_ICON[st.settings.method], t: 'Metodo', right: method })),
+      h('p', { class: 'set-note' }, 'Cambiare metodo non cancella lo storico del precedente.'));
+  });
+}
+
+// ---------------- Impostazioni del metodo ----------------
+function methodSheet() {
+  const st = store.get();
+  const id = st.settings.method;
+  const m = METHODS[id];
+  const cfg = cfgOf(st);
+  const setCfg = (k, v) => { store.update((s) => { s.settings.methods[id] = { ...(s.settings.methods[id] || {}), [k]: v }; }); toast('Salvato'); rerender(); };
+  const num = (value, min, max, fn) => { const i = numberInput(value, min, max, fn); i.classList.add('set-field', 'num'); i.removeAttribute('style'); return i; };
+  const sel = (opts, v, fn) => { const e = select(opts, v, fn); e.classList.add('set-field'); return e; };
+  const rows = [];
+  if (m.kind === 'device') {
+    if (id === 'ring') rows.push(row({ t: 'Schema', right: sel([['standard', '21 + 7 pausa'], ['continuous', 'Continuo']], cfg.mode, (v) => setCfg('mode', v)) }));
+    rows.push(
+      row({ t: 'Giorni di utilizzo', right: num(cfg.inDays, 7, 35, (n) => setCfg('inDays', n || m.defaults.inDays)) }),
+      row({ t: 'Giorni di pausa', right: num(cfg.breakDays, 0, 7, (n) => setCfg('breakDays', n ?? 7)) }),
+      row({ t: 'Limite fuori (ore)', right: num(cfg.outLimitHours, 1, 48, (n) => setCfg('outLimitHours', n || m.defaults.outLimitHours)) }));
+  } else if (m.kind === 'pill') {
+    const ptype = cfg.breakDays > 0 ? 'combined' : cfg.lateHours <= 3 ? 'pop' : 'deso';
+    rows.push(row({ t: 'Tipo', right: sel([['combined', 'Combinata'], ['deso', 'Desogestrel'], ['pop', 'Minipillola 3 ore']], ptype, (v) => {
+      const presets = { combined: { activeDays: 21, breakDays: 7, lateHours: 12 }, deso: { activeDays: 28, breakDays: 0, lateHours: 12 }, pop: { activeDays: 28, breakDays: 0, lateHours: 3 } };
+      store.update((x) => { x.settings.methods.pill = { ...(x.settings.methods.pill || {}), ...presets[v] }; }); toast('Salvato'); rerender();
+    }) }));
+    rows.push(
+      row({ t: 'Giorni di pillola', right: num(cfg.activeDays, 1, 365, (n) => setCfg('activeDays', n || 21)) }),
+      row({ t: 'Giorni di pausa', right: num(cfg.breakDays, 0, 7, (n) => setCfg('breakDays', n ?? 7)) }),
+      row({ t: 'Ritardo massimo (ore)', right: num(cfg.lateHours, 1, 36, (n) => setCfg('lateHours', n || 12)) }));
+  } else if (m.kind === 'interval') {
+    rows.push(cfg.everyDays > 180
+      ? row({ t: 'Durata (anni)', right: num(Math.round(cfg.everyDays / 365), 1, 12, (n) => setCfg('everyDays', (n || 5) * 365)) })
+      : row({ t: 'Ogni (settimane)', right: num(Math.round(cfg.everyDays / 7), 1, 26, (n) => setCfg('everyDays', (n || 12) * 7)) }));
+  }
+  const supplyRow = m.items ? row({ t: `${m.items[0].toUpperCase() + m.items.slice(1)} rimasti`, right: num(st.settings.supply[id], 0, 30, (n) => { store.update((s) => { s.settings.supply[id] = n; }); toast('Salvato'); rerender(); }) }) : null;
+  sheet((s) => h('div', {},
+    sheetHead(m.label, s.close),
+    h('div', { class: 'set-list' }, rows),
+    h('p', { class: 'set-note' }, 'Cambiali solo se il medico ti ha dato uno schema diverso.'),
+    supplyRow ? h('section', { class: 'set-group' }, h('h2', { class: 'set-label' }, 'Scorte'), h('div', { class: 'set-list' }, supplyRow), h('p', { class: 'set-note' }, 'Quando ne resta uno, Oggi ti ricorda la ricetta.')) : null));
 }
 
 // ---------------- Promemoria ----------------
