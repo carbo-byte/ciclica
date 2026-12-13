@@ -177,7 +177,7 @@ body.no-tabs #view { padding-bottom: calc(var(--safe-b) + 28px); }
 .weekstrip { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; margin: 0 -4px 18px; }
 .wd { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 6px 0 4px; border-radius: 14px; }
 .wd .l { font-size: 11.5px; font-weight: 650; color: var(--text-3); text-transform: uppercase; }
-.wd .n { width: 36px; height: 36px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 15.5px; font-weight: 620; position: relative; }
+.wd .n { width: 36px; height: 36px; flex: none; aspect-ratio: 1; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 15.5px; font-weight: 620; position: relative; }
 .wd.today .l { color: var(--brand-ink); }
 .wd.today .n { background: var(--text); color: var(--bg); }
 .wd .pip { height: 5px; display: flex; gap: 3px; }
@@ -242,7 +242,7 @@ body.no-tabs #view { padding-bottom: calc(var(--safe-b) + 28px); }
 .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); row-gap: 2px; }
 .cal-wd { text-align: center; font-size: 11.5px; font-weight: 650; color: var(--text-3); padding-bottom: 8px; text-transform: uppercase; }
 .cal-day { position: relative; height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; padding-top: 3px; min-width: 0; }
-.cal-day .num { width: 36px; height: 36px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 15.5px; font-weight: 560; position: relative; z-index: 1; }
+.cal-day .num { width: 36px; height: 36px; flex: none; aspect-ratio: 1; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 15.5px; font-weight: 560; position: relative; z-index: 1; }
 .cal-day.other { opacity: .45; }
 .cal-day.today .num { font-weight: 800; color: var(--brand-ink); }
 .cal-day.sel .num { box-shadow: 0 0 0 2px var(--text); }
@@ -443,7 +443,7 @@ table.t tr:last-child td { border-bottom: 0; }
 .cal-ic .s-sym { color: var(--symptom); }
 .cal-ic .s-note { color: var(--text-3); }
 .cal-ic .s-pill { color: var(--method-ink); }
-.cal-day { height: 58px; }
+.cal-day { height: auto; min-height: 58px; padding-bottom: 2px; } .cal-day > * { flex: none; }
 
 /* Chip del diario nel pannello del giorno */
 .tag.sym-t { background: var(--fertile-soft); color: var(--fertile-ink); }
