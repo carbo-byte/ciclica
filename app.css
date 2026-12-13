@@ -181,9 +181,6 @@ body.no-tabs #view { padding-bottom: calc(var(--safe-b) + 28px); }
 .dot.sym { background: var(--primary); }
 .dot.sex { background: var(--fertile); }
 .dot.note { background: var(--warn); }
-.ring-mark { font-size: 11px; line-height: 1; height: 12px; }
-.ring-mark.ins { color: var(--ring); }
-.ring-mark.rem { color: var(--bleed); }
 .legend { display: flex; flex-wrap: wrap; gap: 10px 16px; font-size: 13px; color: var(--muted); margin-top: 14px; }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
 .sw { width: 14px; height: 14px; border-radius: 50%; display: inline-block; }
@@ -299,3 +296,19 @@ table.t tr:last-child td { border-bottom: 0; }
   .card, .list, .stat { box-shadow: none; border-color: #ccc; break-inside: avoid; }
 }
 .cal-day.ringin.future { background: color-mix(in srgb, var(--ring-soft) 35%, transparent); }
+
+/* ---------- Segni degli eventi (al posto delle emoji) ---------- */
+.mk { display: block; width: 8px; height: 8px; border-radius: 50%; margin: 3px auto 0; flex: none; }
+.mk.ins { background: var(--ring); }
+.mk.chg { box-shadow: inset 0 0 0 2px var(--ring); }
+.mk.rem { box-shadow: inset 0 0 0 2px var(--bleed); }
+.mk.warn { background: var(--warn); }
+.mk.pill { width: 5px; height: 5px; background: var(--ring); opacity: .55; margin-top: 5px; }
+.mk.planned { opacity: .45; }
+.item .mk { margin: 0 4px 0 2px; width: 10px; height: 10px; }
+.legend .mk { margin: 0; width: 10px; height: 10px; }
+.num.pred.possible { background: none; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--bleed) 45%, transparent); }
+.pred-sw { box-shadow: inset 0 0 0 2px var(--bleed); background: var(--bleed-soft); }
+.next { margin-top: 2px; text-align: center; }
+.hero-next { margin-top: 2px; }
+.section-title.row { display: flex; }

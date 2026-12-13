@@ -3,17 +3,13 @@
 Diario del ciclo pensato per chi usa l'**anello vaginale** (NuvaRing e simili). È una web app installabile (PWA): funziona offline e salva i dati **solo sul telefono**.
 
 ## Cosa fa
-- **Anello al centro**: giorno X di 21, data e ora in cui toglierlo, settimana di pausa con la data del nuovo anello. C'è anche lo schema continuo (anello nuovo subito, senza pausa).
-- **"L'anello è uscito"**: cronometro con il limite di 3 ore indicato nel foglietto italiano e avvisi se lo superi.
-- **Avvisi di sicurezza** dal foglietto: anello dentro oltre 21 o 28 giorni, pausa più lunga di 7 giorni.
-- **Previsione del sanguinamento da sospensione**, calcolata dalla data di rimozione e affinata sullo storico personale. Con l'anello non c'è una "finestra fertile" da prevedere, quindi non la mostra.
-- **Diario del giorno**: sanguinamento (spotting, leggero, medio, abbondante), 20 sintomi (tra cui fastidio anello, secchezza, irritazione) più quelli personalizzati, umore, dolore da 0 a 10, antidolorifici, rapporti, note.
-- **Calendario** con giorni con l'anello, inserimenti e rimozioni, sanguinamenti e previsioni. Si possono inserire anche dati passati.
-- **Analisi**: puntualità, quanti giorni dopo la rimozione arriva il sanguinamento e quanto dura, spotting con l'anello inserito, sintomi per settimana dell'anello o per la pausa.
-- **Report per il medico**, stampabile o salvabile come PDF.
-- **Promemoria**: un file `.ics` per il Calendario di iPhone, con un avviso all'ora giusta e uno un'ora prima.
-- Contatore degli anelli rimasti nella confezione, blocco con PIN, backup e ripristino in JSON, esportazione CSV, tema chiaro e scuro.
-- Altri metodi: "nessuno" (ciclo naturale con previsioni) o "altro ormonale" (solo diario).
+- **Tutti i metodi**: anello, pillola (21/7, 24/4, senza pausa), cerotto, iniezione, impianto, spirale ormonale o al rame, nessun metodo.
+- **Eventi sul calendario**: inserimento, rimozione, cambio, nuovo blister, iniezione, anche nel passato. La data del prossimo evento si può spostare a mano.
+- **Promemoria** nel Calendario di iPhone (file .ics), proposti dopo ogni registrazione: togli/inserisci, pillola giornaliera, ciclo previsto (avviso la sera prima).
+- **Previsione del ciclo**:
+  - metodi con pausa (anello, cerotto, pillola): sanguinamento da sospensione = rimozione o inizio pausa + mediana personale dei giorni di ritardo;
+  - altri metodi: algoritmo ispirato a freeperiod, cioè mediana degli ultimi 6 cicli validi (15–90 giorni), fascia di incertezza da MAD × 1,5, giorni "probabili" e "possibili" calcolati con una distribuzione normale; se la variabilità supera ±7 giorni segnala cicli irregolari.
+- Diario (sanguinamento, sintomi, umore, dolore, farmaci, rapporti, note), analisi, report per il medico, PIN, backup/ripristino, CSV.
 
 ## Struttura
 Codice statico, senza dipendenze né build:

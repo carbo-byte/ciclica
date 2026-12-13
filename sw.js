@@ -1,14 +1,14 @@
 // Service worker: rende l'app utilizzabile offline.
-const VERSION = 'ciclica-v2';
+const VERSION = 'ciclica-v3';
 const ASSETS = [
   './', './index.html', './app.css',
   './app.js', './store.js', './engine.js', './dates.js', './ics.js', './ui.js',
-  './log.js', './calendar.js', './insights.js', './settings.js',
+  './log.js', './calendar.js', './insights.js', './settings.js', './methods.js',
   './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png',
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(ASSETS.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
@@ -29,7 +29,7 @@ self.addEventListener('fetch', (e) => {
   }
   // rete prima (per ricevere gli aggiornamenti), cache se offline
   e.respondWith(
-    fetch(req)
+    fetch(req, { cache: 'no-cache' })
       .then((res) => {
         if (res.ok) { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(req, copy)); }
         return res;

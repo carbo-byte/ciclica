@@ -1,8 +1,9 @@
 import * as store from './store.js';
 import { h, toast } from './ui.js';
-import { ringStatus, upcomingRingEvents, predictions, nextNaturalPeriod, withdrawalStats, bleedEpisodes } from './engine.js';
-import { fmtDay, fmtTime, fmtDateTime, relDays, fmtDuration, todayKey, dayKey, addDays, addKey, diffDays, fromKey, WD_SHORT, toLocalInput, withTime, fmtShort } from './dates.js';
-import { openDay, openRingAction, FLOW_LABEL } from './log.js';
+import { deviceStatus, pillStatus, intervalStatus, upcomingEvents, eventTitle, nextBleed, predictions } from './engine.js';
+import { fmtDay, fmtTime, relDays, fmtDuration, todayKey, dayKey, addDays, addKey, diffDays, fromKey, WD_SHORT, toLocalInput, fmtShort } from './dates.js';
+import { openDay, openAction, openReschedule, offerReminders, methodActions, FLOW_LABEL, MARK } from './log.js';
+import { METHODS, METHOD_ORDER, cfgOf } from './methods.js';
 import { renderCalendar } from './calendar.js';
 import { renderInsights } from './insights.js';
 import { renderSettings, checkLock, applyTheme } from './settings.js';
@@ -11,11 +12,7 @@ const view = document.getElementById('view');
 let current = 'today';
 let tick = null;
 
-export function go(tab) {
-  current = tab;
-  render();
-  window.scrollTo(0, 0);
-}
+export function go(tab) { current = tab; render(); window.scrollTo(0, 0); }
 
 export function render() {
   const st = store.get();
@@ -34,337 +31,345 @@ document.getElementById('tabs').addEventListener('click', (e) => {
   go(b.dataset.tab);
 });
 
-// ---------------------------------------------------------------- OGGI
+// ---------------------------------------------------------------- componenti
 function greeting(name) {
   const hr = new Date().getHours();
   const g = hr < 6 ? 'Buonanotte' : hr < 13 ? 'Buongiorno' : hr < 18 ? 'Buon pomeriggio' : 'Buonasera';
   return name ? `${g}, ${name}` : g;
 }
 
-function dial({ value, total, color = 'var(--ring)', big, label, sub, segments = 0 }) {
+function dial({ value, total, color = 'var(--ring)', big, label, segments = 0 }) {
   const r = 100; const c = 2 * Math.PI * r;
   const frac = Math.max(0, Math.min(1, value / total));
-  const segs = [];
-  for (let i = 1; i < segments; i++) {
-    const a = (i / segments) * c;
-    segs.push(`<circle cx="118" cy="118" r="${r}" fill="none" class="seg" stroke-width="20" stroke-dasharray="3 ${c - 3}" stroke-dashoffset="${-a + 1.5}"/>`);
-  }
+  let segs = '';
+  for (let i = 1; i < segments; i++) segs += `<circle cx="118" cy="118" r="${r}" fill="none" class="seg" stroke-width="20" stroke-dasharray="3 ${c - 3}" stroke-dashoffset="${-(i / segments) * c + 1.5}"/>`;
   const wrap = h('div', { class: 'dial' });
-  wrap.innerHTML = `<svg viewBox="0 0 236 236" aria-hidden="true">
-    <circle cx="118" cy="118" r="${r}" fill="none" class="track" stroke-width="18"/>
-    <circle cx="118" cy="118" r="${r}" fill="none" class="prog" style="stroke:${color}" stroke-width="18" stroke-linecap="round"
-      stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - frac)}"/>
-    ${segs.join('')}
-  </svg>`;
-  wrap.append(h('div', { class: 'dial-center' },
-    h('div', { class: 'dial-big' }, big),
-    h('div', { class: 'dial-label' }, label),
-    sub ? h('div', { class: 'dial-sub' }, sub) : null));
+  wrap.innerHTML = `<svg viewBox="0 0 236 236" aria-hidden="true"><circle cx="118" cy="118" r="${r}" fill="none" class="track" stroke-width="18"/><circle cx="118" cy="118" r="${r}" fill="none" class="prog" style="stroke:${color}" stroke-width="18" stroke-linecap="round" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - frac)}"/>${segs}</svg>`;
+  wrap.append(h('div', { class: 'dial-center' }, h('div', { class: 'dial-big' }, big), h('div', { class: 'dial-label' }, label)));
   return wrap;
 }
 
-function ringHero(st) {
-  const s = ringStatus(st);
-  const cfg = st.settings.ring;
-  const parts = [];
+function nextLine(label, at, onEdit) {
+  return h('div', { class: 'next' },
+    h('div', { class: 'muted small' }, label),
+    h('div', { class: 'hero-next' }, `${fmtDay(at)}, ${fmtTime(at)}`),
+    h('div', { class: 'muted small' }, relDays(at), onEdit ? [' · ', h('button', { class: 'link small', onclick: onEdit }, 'cambia')] : null));
+}
 
-  if (s.kind === 'empty') {
-    return h('div', { class: 'card hero' },
-      h('div', { style: { fontSize: '44px' } }, '💍'),
-      h('h3', { style: { marginTop: '10px' } }, 'Iniziamo dall\'anello'),
-      h('p', { class: 'muted small', style: { margin: '6px 0 16px' } }, 'Registra quando hai inserito l\'anello attuale (o quando l\'hai tolto, se sei nella settimana di pausa).'),
-      h('div', { class: 'hero-actions' },
-        h('button', { class: 'btn ring', onclick: () => openRingAction('insert', { onDone: render }) }, 'Ho inserito l\'anello'),
-        h('button', { class: 'btn secondary', onclick: () => openRingAction('remove', { onDone: render }) }, 'Sono in pausa: l\'ho tolto')));
-  }
+const alert = (cls, bold, text) => h('div', { class: 'alert ' + cls }, h('b', {}, bold), text ? ' ' + text : '');
+
+// ---------------------------------------------------------------- hero per metodo
+function emptyHero(st) {
+  const m = METHODS[st.settings.method];
+  const first = methodActions(st.settings.method)[0];
+  const second = m.kind === 'device' ? ['remove', m.ev.remove] : null;
+  return h('div', { class: 'card hero' },
+    h('h3', {}, m.label),
+    h('p', { class: 'muted small', style: { margin: '6px 0 4px' } }, m.kind === 'pill' ? 'Quando hai iniziato il blister attuale?' : m.kind === 'interval' ? 'Registra la data dell\'ultima volta.' : 'Registra l\'ultimo inserimento o rimozione.'),
+    h('div', { class: 'hero-actions' },
+      h('button', { class: 'btn', onclick: () => openAction(m.kind === 'pill' ? 'pack' : first[0], { onDone: render }) }, m.kind === 'pill' ? 'Registra il blister' : first[1]),
+      second ? h('button', { class: 'btn secondary', onclick: () => openAction('remove', { onDone: render }) }, 'Sono in pausa') : null));
+}
+
+function deviceHero(st) {
+  const s = deviceStatus(st);
+  if (s.kind === 'empty') return emptyHero(st);
+  const m = METHODS[st.settings.method];
+  const cfg = s.cfg;
+  const parts = [];
+  const resched = () => openReschedule(s.next.at, eventTitle(st, s.next.type === 'change-cycle' ? 'change' : s.next.type), render);
 
   if (s.kind === 'out') {
-    const over = s.outOver;
     const timer = h('div', { class: 'dial-big', style: { fontSize: '40px' } }, fmtDuration(s.outFor));
-    const d = dial({ value: s.outFor, total: s.outLimit, color: over ? 'var(--danger)' : 'var(--warn)', big: '', label: '' });
-    d.querySelector('.dial-center').replaceChildren(timer, h('div', { class: 'dial-label' }, 'fuori dalla vagina'), h('div', { class: 'dial-sub' }, `limite ${cfg.outLimitHours} h`));
+    const d = dial({ value: s.outFor, total: s.outLimit, color: s.outOver ? 'var(--danger)' : 'var(--warn)', big: '', label: '' });
+    d.querySelector('.dial-center').replaceChildren(timer, h('div', { class: 'dial-label' }, `fuori · limite ${cfg.outLimitHours} h`));
     tick = setInterval(() => { timer.textContent = fmtDuration(Date.now() - s.outSince); }, 15000);
     parts.push(h('div', { class: 'card hero' },
-      h('span', { class: 'pill ' + (over ? 'danger' : 'warn') }, over ? 'Oltre il limite' : 'Anello fuori'),
+      h('span', { class: 'pill ' + (s.outOver ? 'danger' : 'warn') }, m.ev.out),
       d,
-      h('p', { class: 'muted small' }, `Uscito ${relDays(s.outSince)} alle ${fmtTime(s.outSince)}`),
-      h('div', { class: 'hero-actions' }, h('button', { class: 'btn ring', onclick: () => openRingAction('back', { onDone: render }) }, 'L\'ho rimesso'))));
-    if (over) {
-      parts.push(h('div', { class: 'alert danger' }, h('b', {}, `Fuori da più di ${cfg.outLimitHours} ore. `),
-        `La protezione potrebbe essere ridotta. Rimettilo appena possibile e usa il preservativo per i 7 giorni successivi. Cosa fare esattamente dipende dalla settimana (ora sei nella ${s.week}ª): controlla il foglietto illustrativo o chiedi a medico/farmacista, soprattutto se ci sono stati rapporti nei giorni precedenti.`));
-    }
+      h('div', { class: 'hero-actions' }, h('button', { class: 'btn ring', onclick: () => openAction('back', { onDone: render }) }, m.act.back))));
+    if (s.outOver) parts.push(alert('danger', 'Oltre il limite.', m.outMsg(cfg.outLimitHours)));
     return parts;
   }
 
   if (s.kind === 'in') {
-    const pillCls = s.urgency === 'danger' ? 'danger' : s.urgency === 'late' ? 'warn' : '';
-    const label = s.day > cfg.inDays ? `giorno ${s.day} · oltre i ${cfg.inDays}` : `di ${cfg.inDays} con l'anello`;
-    const what = s.continuous ? 'Cambio anello' : 'Da togliere';
+    const late = s.urgency === 'late' || s.urgency === 'danger';
+    const nt = s.next.type === 'change-cycle' ? 'change' : s.next.type;
     parts.push(h('div', { class: 'card hero' },
-      h('span', { class: 'pill ' + pillCls }, s.urgency === 'late' || s.urgency === 'danger' ? (s.continuous ? 'Anello da cambiare' : 'Anello da togliere') : `Settimana ${s.week} con l'anello`),
-      dial({ value: s.day, total: cfg.inDays, big: String(s.day), label, segments: Math.round(cfg.inDays / 7) }),
-      h('div', { class: 'muted small' }, what),
-      h('div', { class: 'hero-next', style: { marginTop: '2px' } }, `${fmtDay(s.planned)} alle ${fmtTime(s.planned)}`),
-      h('div', { class: 'muted small' }, relDays(s.planned)),
+      h('span', { class: 'pill ' + (s.urgency === 'danger' ? 'danger' : late ? 'warn' : '') }, late ? eventTitle(st, nt) : `Settimana ${s.week}`),
+      dial({ value: s.day, total: cfg.inDays, big: String(s.day), label: `di ${cfg.inDays} giorni`, segments: Math.round(cfg.inDays / 7) }),
+      nextLine(eventTitle(st, nt), s.next.at, resched),
       h('div', { class: 'hero-actions' },
-        s.continuous
-          ? h('button', { class: 'btn ' + (s.urgency === 'ok' ? 'secondary' : 'ring'), onclick: () => openRingAction('change', { onDone: render }) }, 'Ho messo un anello nuovo')
-          : h('button', { class: 'btn ' + (s.urgency === 'ok' ? 'secondary' : ''), onclick: () => openRingAction('remove', { onDone: render }) }, 'Ho tolto l\'anello'),
-        h('button', { class: 'btn ghost', onclick: () => openRingAction('out', { onDone: render }) }, 'L\'anello è uscito / l\'ho tolto per poco'))));
-    if (s.urgency === 'late') {
-      parts.push(h('div', { class: 'alert' }, h('b', {}, 'Sono passati più di ' + cfg.inDays + ' giorni. '),
-        s.continuous ? 'Cambia l\'anello appena puoi.' : `Il foglietto indica che fino a 4 settimane la protezione resta: togli l'anello appena puoi e poi fai la settimana di pausa normale. Limite: ${fmtDay(s.limit)} alle ${fmtTime(s.limit)}.`));
-    }
-    if (s.urgency === 'danger') {
-      parts.push(h('div', { class: 'alert danger' }, h('b', {}, 'L\'anello è dentro da più di 4 settimane. '),
-        'La protezione potrebbe essere ridotta. Prima di inserire un nuovo anello senti medico o farmacista (potrebbe servire un test di gravidanza) e usa il preservativo.'));
-    }
+        h('button', { class: 'btn ' + (late || s.urgency === 'soon' ? '' : 'secondary'), onclick: () => openAction(nt === 'change' && cfg.mode === 'continuous' && m.kind === 'device' && !cfg.changeEvery ? 'insert' : nt, { onDone: render }) },
+          nt === 'remove' ? m.act.remove : m.act.change),
+        h('button', { class: 'btn ghost', onclick: () => openAction('out', { onDone: render }) }, m.act.out))));
+    if (s.urgency === 'danger') parts.push(alert('danger', 'Attenzione.', m.lateMsg));
     return parts;
   }
 
-  // pausa
-  const ws = withdrawalStats(st);
-  const bleedStart = addKey(dayKey(s.removed), ws.offset);
-  const hasBleed = bleedEpisodes(st.days).some((e) => diffDays(dayKey(s.removed), e.start) >= -1);
   parts.push(h('div', { class: 'card hero' },
-    h('span', { class: 'pill ' + (s.urgency === 'late' ? 'danger' : 'break') }, s.urgency === 'late' ? 'Pausa oltre ' + cfg.breakDays + ' giorni' : 'Settimana di pausa'),
-    dial({ value: Math.min(s.day, cfg.breakDays), total: cfg.breakDays, color: 'var(--bleed)', big: String(s.day), label: `di ${cfg.breakDays} di pausa` }),
-    h('div', { class: 'muted small' }, 'Nuovo anello'),
-    h('div', { class: 'hero-next', style: { marginTop: '2px' } }, `${fmtDay(s.planned)} alle ${fmtTime(s.planned)}`),
-    h('div', { class: 'muted small' }, relDays(s.planned)),
-    !hasBleed ? h('p', { class: 'small', style: { marginTop: '10px' } }, `🩸 Sanguinamento atteso da ${relDays(fromKey(bleedStart))}` + (ws.samples ? ` (in media ${ws.offset} gg dopo la rimozione)` : '')) : null,
-    h('div', { class: 'hero-actions' }, h('button', { class: 'btn ring', onclick: () => openRingAction('insert', { onDone: render }) }, 'Ho inserito il nuovo anello'))));
-  if (s.urgency === 'late') {
-    parts.push(h('div', { class: 'alert danger' }, h('b', {}, 'La pausa ha superato i ' + cfg.breakDays + ' giorni. '),
-      'Inserisci un nuovo anello il prima possibile e usa il preservativo per i 7 giorni successivi. Se ci sono stati rapporti durante la pausa, chiedi consiglio a medico o farmacista.'));
-  }
+    h('span', { class: 'pill ' + (s.urgency === 'late' ? 'danger' : 'break') }, 'Pausa'),
+    dial({ value: Math.min(s.day, cfg.breakDays), total: cfg.breakDays, color: 'var(--bleed)', big: String(s.day), label: `di ${cfg.breakDays} giorni` }),
+    nextLine(eventTitle(st, 'insert'), s.next.at, resched),
+    h('div', { class: 'hero-actions' }, h('button', { class: 'btn ring', onclick: () => openAction('insert', { onDone: render }) }, m.act.insert))));
+  if (s.urgency === 'late') parts.push(alert('danger', `Pausa oltre ${cfg.breakDays} giorni.`, 'Ricomincia subito e usa il preservativo per 7 giorni.'));
   return parts;
 }
 
-function naturalHero(st) {
-  const n = nextNaturalPeriod(st);
-  if (!n) {
-    return h('div', { class: 'card hero' },
-      h('div', { style: { fontSize: '44px' } }, '🩸'),
-      h('h3', { style: { marginTop: '10px' } }, 'Registra le mestruazioni'),
-      h('p', { class: 'muted small', style: { margin: '6px 0 16px' } }, 'Segna i giorni di sanguinamento dal calendario: le previsioni migliorano con ogni ciclo.'),
-      h('button', { class: 'btn', onclick: () => go('calendar') }, 'Apri il calendario'));
-  }
-  const today = todayKey();
-  const inPeriod = (st.days[today] || {}).flow && ['light', 'medium', 'heavy'].includes(st.days[today].flow);
-  const toNext = diffDays(today, n.next);
-  return h('div', { class: 'card hero' },
-    h('span', { class: 'pill ' + (n.late ? 'warn' : inPeriod ? 'break' : 'neutral') }, n.late ? `In ritardo di ${n.late} ${n.late === 1 ? 'giorno' : 'giorni'}` : inPeriod ? 'Mestruazioni' : 'Ciclo naturale'),
-    dial({ value: n.cycleDay, total: n.cycle, color: 'var(--primary)', big: String(n.cycleDay), label: `giorno del ciclo (~${n.cycle})` }),
-    h('div', { class: 'muted small' }, 'Prossime mestruazioni (stima)'),
-    h('div', { class: 'hero-next', style: { marginTop: '2px' } }, fmtDay(n.next)),
-    h('div', { class: 'muted small' }, toNext >= 0 ? relDays(fromKey(n.next)) : ''),
-    st.settings.showFertile && diffDays(today, n.ovulation) >= -1
-      ? h('p', { class: 'small', style: { marginTop: '10px', color: 'var(--fertile)' } }, `Finestra fertile stimata: ${fmtShort(addKey(n.ovulation, -5))} – ${fmtShort(addKey(n.ovulation, 1))}`) : null,
-    n.samples < 3 ? h('p', { class: 'muted tiny', style: { marginTop: '8px' } }, 'Stima basata su pochi cicli: diventerà più precisa col tempo. Non è un metodo contraccettivo.') : null);
+function pillHero(st) {
+  const s = pillStatus(st);
+  if (s.kind === 'empty') return emptyHero(st);
+  const cfg = s.cfg;
+  const parts = [];
+  const taken = s.takenToday;
+  parts.push(h('div', { class: 'card hero' },
+    h('span', { class: 'pill ' + (s.active ? '' : 'break') }, s.active ? `Blister, giorno ${s.day}` : 'Pausa'),
+    dial({ value: s.day, total: s.len, color: s.active ? 'var(--ring)' : 'var(--bleed)', big: String(s.day), label: `di ${s.len} giorni`, segments: Math.round(s.len / 7) }),
+    s.active
+      ? h('div', { class: 'next' }, h('div', { class: 'hero-next' }, taken ? `Presa alle ${fmtTime(taken.at)}` : 'Pillola di oggi da prendere'))
+      : nextLine('Nuovo blister', s.nextPack),
+    h('div', { class: 'hero-actions' },
+      s.active && !taken ? h('button', { class: 'btn', onclick: () => openAction('pill', { defaultAt: new Date(), onDone: render }) }, 'Ho preso la pillola') : null,
+      !s.active ? h('button', { class: 'btn ring', onclick: () => openAction('pack', { onDone: render }) }, 'Ho iniziato il blister') : null)));
+  if (s.late) parts.push(alert('danger', `Oltre ${cfg.lateHours} ore di ritardo.`, 'Prendila subito e controlla il foglietto.'));
+  if (s.missed) parts.push(alert('', `${s.missed} ${s.missed === 1 ? 'giorno' : 'giorni'} senza pillola registrata`, 'in questo blister.'));
+  return parts;
 }
 
+function intervalHero(st) {
+  const s = intervalStatus(st);
+  if (s.kind === 'empty') return emptyHero(st);
+  const m = METHODS[st.settings.method];
+  const longTerm = s.cfg.everyDays > 180;
+  return [h('div', { class: 'card' },
+    h('div', { class: 'row between' }, h('h3', {}, m.label), h('span', { class: 'pill ' + (s.urgency === 'late' ? 'danger' : s.urgency === 'soon' ? 'warn' : 'neutral') }, s.urgency === 'late' ? 'Scaduto' : s.urgency === 'soon' ? 'In scadenza' : 'Attivo')),
+    h('div', { class: 'next', style: { textAlign: 'left', marginTop: '12px' } },
+      h('div', { class: 'muted small' }, m.todo.dose),
+      h('div', { class: 'hero-next' }, longTerm ? fmtDay(s.due, { year: true, weekday: false }) : `${fmtDay(s.due)}`),
+      h('div', { class: 'muted small' }, relDays(s.due), ' · ', h('button', { class: 'link small', onclick: () => openReschedule(s.due, m.todo.dose, render) }, 'cambia'))),
+    !longTerm || s.urgency !== 'ok' ? h('button', { class: 'btn secondary', style: { marginTop: '14px' }, onclick: () => openAction('dose', { onDone: render }) }, m.act.dose) : null)];
+}
+
+// ---------------------------------------------------------------- prossimo ciclo
+function rangeText(a, b) {
+  if (a === b) return fmtDay(a);
+  const da = fromKey(a); const db = fromKey(b);
+  return da.getMonth() === db.getMonth() ? `${da.getDate()}–${fmtShort(b)}` : `${fmtShort(a)} – ${fmtShort(b)}`;
+}
+
+function periodCard(st) {
+  const nb = nextBleed(st);
+  const m = METHODS[st.settings.method];
+  const today = todayKey();
+  let big; let sub = null; let extra = null;
+  switch (nb.kind) {
+    case 'ongoing': big = `In corso, giorno ${nb.day}`; break;
+    case 'range':
+      big = rangeText(nb.earliest, nb.latest);
+      sub = diffDays(today, nb.earliest) > 0 ? relDays(fromKey(nb.earliest)) : 'da oggi';
+      if (m.kind === 'none' && st.settings.showFertile && nb.centre) {
+        const ov = addKey(nb.centre, -14);
+        if (ov >= today) extra = h('div', { class: 'small', style: { color: 'var(--fertile)', marginTop: '6px' } }, `Finestra fertile stimata ${rangeText(addKey(ov, -5), addKey(ov, 1))}`);
+      }
+      break;
+    case 'late': big = `In ritardo di ${nb.daysLate} ${nb.daysLate === 1 ? 'giorno' : 'giorni'}`; break;
+    case 'varies': big = 'Cicli irregolari'; sub = `Tra ${nb.min} e ${nb.max} giorni`; break;
+    case 'continuous': big = 'Nessuna pausa prevista'; break;
+    case 'none': return null;
+    default: big = 'Serve qualche dato'; sub = 'Segna i giorni di ciclo nel calendario';
+  }
+  const basis = nb.kind === 'range' && nb.samples != null ? (nb.samples ? `Stima su ${nb.samples} ${nb.samples === 1 ? 'ciclo' : 'cicli'}` : 'Stima iniziale') : null;
+  return h('button', { class: 'card', style: { width: '100%', textAlign: 'left', marginTop: '12px' }, onclick: () => go('calendar') },
+    h('div', { class: 'row between' }, h('div', { class: 'muted small' }, 'Prossimo ciclo'), basis ? h('div', { class: 'muted tiny' }, basis) : null),
+    h('div', { class: 'hero-next', style: { marginTop: '4px', color: nb.kind === 'late' ? 'var(--warn)' : 'var(--bleed)' } }, big),
+    sub ? h('div', { class: 'muted small' }, sub) : null,
+    extra);
+}
+
+// ---------------------------------------------------------------- settimana e diario
 function weekStrip(st) {
   const preds = predictions(st, 14);
   const today = new Date();
   const monday = addDays(today, -((today.getDay() + 6) % 7));
-  return h('div', { class: 'card' },
-    h('div', { class: 'week' }, Array.from({ length: 7 }, (_, i) => {
-      const d = addDays(monday, i); const k = dayKey(d);
-      const log = st.days[k] || {}; const p = preds[k] || {};
-      const cls = ['n'];
-      const evs = st.ringEvents.filter((e) => dayKey(e.at) === k);
-      let mark = '';
-      if (evs.some((e) => e.type === 'insert') || p.plannedInsert || p.plannedChange) mark = '💍';
-      else if (evs.some((e) => e.type === 'remove') || p.plannedRemove) mark = '⭕️';
-      const num = h('div', { class: 'num ' + (['light', 'medium', 'heavy'].includes(log.flow) ? `bleed ${log.flow}` : log.flow === 'spotting' ? 'spot' : p.predBleed ? 'pred' : p.ovulation ? 'ovu' : p.fertile ? 'fertile' : '') }, d.getDate());
-      num.classList.add(...cls);
-      return h('button', { class: 'd' + (k === todayKey() ? ' today' : ''), onclick: () => openDay(k, { onSaved: render }) },
-        h('span', {}, WD_SHORT[i]), num, h('span', { class: 'ring-mark' }, mark));
-    })));
+  return h('div', { class: 'card' }, h('div', { class: 'week' }, Array.from({ length: 7 }, (_, i) => {
+    const d = addDays(monday, i); const k = dayKey(d);
+    const log = st.days[k] || {}; const p = preds[k] || {};
+    const ev = st.events.find((e) => e.method === st.settings.method && dayKey(e.at) === k && e.type !== 'pill' && e.type !== 'back');
+    const planned = (p.planned || [])[0];
+    const mk = ev ? MARK[ev.type] : planned ? MARK[planned.type] + ' planned' : '';
+    const numCls = ['light', 'medium', 'heavy'].includes(log.flow) ? `bleed ${log.flow}` : log.flow === 'spotting' ? 'spot' : p.bleed ? `pred ${p.bleed}` : p.ovulation ? 'ovu' : p.fertile ? 'fertile' : '';
+    return h('button', { class: 'd' + (k === todayKey() ? ' today' : ''), onclick: () => openDay(k, { onSaved: render }) },
+      h('span', {}, WD_SHORT[i]), h('div', { class: 'n num ' + numCls }, d.getDate()), h('i', { class: 'mk ' + mk }));
+  })));
 }
 
 function todaySummary(st) {
   const d = st.days[todayKey()];
   const bits = [];
   if (d) {
-    if (d.flow && d.flow !== 'none') bits.push('🩸 ' + FLOW_LABEL[d.flow]);
+    if (d.flow && d.flow !== 'none') bits.push(FLOW_LABEL[d.flow]);
     if (d.symptoms && d.symptoms.length) bits.push(d.symptoms.slice(0, 3).join(', ') + (d.symptoms.length > 3 ? '…' : ''));
     if (d.moods && d.moods.length) bits.push(d.moods.join(', '));
     if (d.pain) bits.push(`dolore ${d.pain}/10`);
   }
-  return h('button', { class: 'card row', style: { width: '100%', textAlign: 'left' }, onclick: () => openDay(todayKey(), { onSaved: render }) },
-    h('div', { style: { flex: 1 } },
-      h('h3', {}, d ? 'Il tuo diario di oggi' : 'Come stai oggi?'),
-      h('p', { class: 'muted small' }, bits.length ? bits.join(' · ') : 'Sanguinamento, sintomi, umore, note…')),
+  return h('button', { class: 'card row', style: { width: '100%', textAlign: 'left', marginTop: '12px' }, onclick: () => openDay(todayKey(), { onSaved: render }) },
+    h('div', { style: { flex: 1 } }, h('h3', {}, 'Oggi'), h('p', { class: 'muted small' }, bits.length ? bits.join(' · ') : 'Ciclo, sintomi, umore')),
     h('span', { class: 'btn small' }, d ? 'Modifica' : 'Registra'));
 }
 
 function tips(st) {
   const out = [];
-  const r = st.settings.ring;
-  if (st.settings.method === 'ring' && typeof r.ringsLeft === 'number' && r.ringsLeft <= r.refillAt) {
-    out.push(h('div', { class: 'alert info' }, h('b', {}, r.ringsLeft === 0 ? 'Anelli finiti. ' : `Ti ${r.ringsLeft === 1 ? 'resta 1 anello' : `restano ${r.ringsLeft} anelli`}. `), 'Ricordati di chiedere la ricetta e passare in farmacia.'));
-  }
+  const m = METHODS[st.settings.method];
+  const n = st.settings.supply[st.settings.method];
+  if (typeof n === 'number' && n <= 1 && m.items) out.push(alert('info', n === 0 ? `${m.items[0].toUpperCase() + m.items.slice(1)} finiti.` : `Ultimo ${m.item}.`, 'Ricordati la ricetta.'));
   const last = st.lastBackup ? new Date(st.lastBackup) : null;
-  const daysLogged = Object.keys(st.days).length + st.ringEvents.length;
-  if (daysLogged > 10 && (!last || Date.now() - last > 30 * 86400000)) {
-    out.push(h('button', { class: 'alert info', style: { width: '100%', textAlign: 'left' }, onclick: () => go('settings') },
-      h('b', {}, 'Fai un backup. '), 'I dati sono solo su questo telefono: esportali ogni tanto (Altro → Backup).'));
+  if (Object.keys(st.days).length + st.events.length > 10 && (!last || Date.now() - last > 30 * 86400000)) {
+    out.push(h('button', { class: 'alert info', style: { width: '100%', textAlign: 'left' }, onclick: () => go('settings') }, h('b', {}, 'Fai un backup.'), ' Altro → Backup'));
   }
-  return out;
+  return out.length ? h('div', { style: { marginTop: '12px' } }, out) : null;
 }
 
 function today() {
   const st = store.get();
-  const now = new Date();
-  const method = st.settings.method;
-  const nextUp = method === 'ring' ? upcomingRingEvents(st, 3) : [];
+  const m = METHODS[st.settings.method];
+  const upcoming = m.kind === 'device' || m.kind === 'interval' ? upcomingEvents(st, 3) : m.kind === 'pill' ? upcomingEvents(st, 2) : [];
+  const hero = m.kind === 'device' ? deviceHero(st) : m.kind === 'pill' ? pillHero(st) : m.kind === 'interval' ? intervalHero(st) : null;
   return h('div', {},
     h('div', { class: 'hello' }, greeting(st.profile.name)),
-    h('h1', { class: 'title' }, fmtDay(now)),
-    method === 'ring' ? ringHero(st) : method === 'none' ? naturalHero(st) : h('div', { class: 'card' }, h('h3', {}, 'Diario'), h('p', { class: 'muted small' }, 'Con il tuo metodo le previsioni sono disattivate: registra sanguinamenti e sintomi per avere un quadro chiaro da mostrare al medico.')),
+    h('h1', { class: 'title' }, fmtDay(new Date())),
+    hero,
+    periodCard(st),
     tips(st),
+    todaySummary(st),
     h('div', { class: 'section-title' }, 'Questa settimana'),
     weekStrip(st),
-    h('div', { style: { height: '12px' } }),
-    todaySummary(st),
-    nextUp.length ? [
-      h('div', { class: 'section-title' }, 'Prossimi appuntamenti con l\'anello'),
-      h('div', { class: 'list' }, nextUp.map((e) => h('div', { class: 'item' },
-        h('span', { class: 'ico' }, e.type === 'remove' ? '⭕️' : '💍'),
-        h('span', { class: 'txt' },
-          h('div', { class: 't' }, e.type === 'remove' ? 'Togli l\'anello' : e.type === 'insert' ? 'Inserisci un anello nuovo' : 'Cambia anello'),
-          h('div', { class: 's' }, `${fmtDay(e.at)} alle ${fmtTime(e.at)}`)),
+    upcoming.length ? [
+      h('div', { class: 'section-title row between' }, h('span', {}, 'In arrivo'), h('button', { class: 'link small', style: { textTransform: 'none', letterSpacing: 0 }, onclick: offerReminders }, 'Promemoria')),
+      h('div', { class: 'list' }, upcoming.map((e) => h('div', { class: 'item' },
+        h('i', { class: 'mk ' + (MARK[e.type] || '') }),
+        h('span', { class: 'txt' }, h('div', { class: 't' }, eventTitle(st, e.type)), h('div', { class: 's' }, `${fmtDay(e.at)}, ${fmtTime(e.at)}`)),
         h('span', { class: 'muted small' }, relDays(e.at))))),
     ] : null,
-    method === 'ring' ? h('p', { class: 'muted tiny', style: { margin: '18px 6px 0', lineHeight: 1.5 } },
-      'Durante la settimana di pausa il sanguinamento è "da sospensione" (non una mestruazione vera): di solito arriva 2–3 giorni dopo aver tolto l\'anello e può essere scarso o assente. Piccole perdite durante le settimane con l\'anello sono frequenti, soprattutto all\'inizio: annotale, sono utili al medico.') : null,
   );
 }
 
 // ---------------------------------------------------------------- ONBOARDING
 function onboarding() {
   const st = store.get();
-  const draft = { name: st.profile.name || '', method: 'ring', ringState: 'in', at: new Date(), mode: 'standard', reminderTime: '20:00', lastPeriod: '', cycle: 28 };
+  const draft = { name: st.profile.name || '', method: 'ring', state: 'in', at: new Date(), mode: 'standard', pillDays: '21/7', reminderTime: '20:00', lastPeriod: '', cycle: 28 };
   let step = 0;
   const box = h('div', { class: 'onb' });
-
-  const choice = (sel, val, em, t, sub, onPick) => h('button', { class: 'choice', 'aria-pressed': String(sel === val), onclick: () => { onPick(val); draw(); } },
-    h('span', { class: 'em' }, em), h('span', {}, h('div', { class: 't' }, t), sub ? h('div', { class: 's' }, sub) : null));
-
   const steps = () => h('div', { class: 'steps' }, [0, 1, 2, 3].map((i) => h('i', { class: i <= step ? 'on' : '' })));
+  const choice = (sel, val, t, sub, onPick) => h('button', { class: 'choice', 'aria-pressed': String(sel === val), onclick: () => { onPick(val); draw(); } },
+    h('span', {}, h('div', { class: 't' }, t), sub ? h('div', { class: 's' }, sub) : null));
+  const nav = (next, back) => [h('div', { class: 'spacer' }), h('button', { class: 'btn', onclick: next }, 'Continua'), back ? h('button', { class: 'btn ghost', onclick: back }, 'Indietro') : null];
+  const dt = (label, key) => {
+    const i = h('input', { type: 'datetime-local', class: 'field', value: toLocalInput(draft[key]), max: toLocalInput(new Date()) });
+    i.addEventListener('change', () => { draft[key] = new Date(i.value); });
+    return h('div', {}, h('label', { class: 'lbl' }, label), i);
+  };
 
   function draw() {
+    const m = METHODS[draft.method];
     let content;
     if (step === 0) {
       const name = h('input', { class: 'field', placeholder: 'Il tuo nome (facoltativo)', value: draft.name, autocomplete: 'given-name' });
       name.addEventListener('input', () => { draft.name = name.value.trim(); });
       content = [
         h('img', { src: 'icon-192.png', class: 'logo', alt: '' }),
-        h('h1', {}, 'Ciao! Questa è Ciclica.'),
-        h('p', { class: 'muted' }, 'Un diario del ciclo costruito attorno a te e al tuo metodo contraccettivo. Niente account, niente pubblicità: i dati restano solo su questo iPhone.'),
+        h('h1', {}, 'Ciao, questa è Ciclica.'),
+        h('p', { class: 'muted' }, 'Il tuo ciclo e il tuo metodo, in un posto solo. I dati restano su questo iPhone.'),
         name,
         h('div', { class: 'spacer' }),
         h('button', { class: 'btn', onclick: () => { step = 1; draw(); } }, 'Iniziamo'),
-        h('button', { class: 'btn ghost', onclick: importFromOnboarding }, 'Ho un backup da ripristinare'),
+        h('button', { class: 'btn ghost', onclick: importFromOnboarding }, 'Ripristina un backup'),
       ];
     } else if (step === 1) {
-      content = [
-        steps(),
-        h('h1', {}, 'Che metodo usi?'),
-        h('p', { class: 'muted' }, 'L\'app si adatta: con un metodo ormonale non ci sono ovulazione né "finestra fertile" da prevedere.'),
-        choice(draft.method, 'ring', '💍', 'Anello vaginale', 'NuvaRing, Circlet, Ornibel e simili', (v) => { draft.method = v; }),
-        choice(draft.method, 'none', '🌙', 'Nessun metodo ormonale', 'Ciclo naturale, preservativo, spirale al rame', (v) => { draft.method = v; }),
-        choice(draft.method, 'other', '📝', 'Altro metodo ormonale', 'Pillola, cerotto, spirale ormonale, impianto: solo diario', (v) => { draft.method = v; }),
-        h('div', { class: 'spacer' }),
-        h('button', { class: 'btn', onclick: () => { step = 2; draw(); } }, 'Continua'),
-        h('button', { class: 'btn ghost', onclick: () => { step = 0; draw(); } }, 'Indietro'),
-      ];
-    } else if (step === 2 && draft.method === 'ring') {
-      const at = h('input', { type: 'datetime-local', class: 'field', value: toLocalInput(draft.at), max: toLocalInput(new Date()) });
-      at.addEventListener('change', () => { draft.at = new Date(at.value); });
+      content = [steps(), h('h1', {}, 'Che metodo usi?'),
+        h('div', { class: 'stack', style: { gap: '8px' } }, METHOD_ORDER.map((id) => choice(draft.method, id, METHODS[id].label, METHODS[id].hint, (v) => { draft.method = v; }))),
+        ...nav(() => { step = 2; draw(); }, () => { step = 0; draw(); })];
+    } else if (step === 2) {
       const time = h('input', { type: 'time', class: 'field', value: draft.reminderTime });
       time.addEventListener('change', () => { draft.reminderTime = time.value; });
-      content = [
-        steps(),
-        h('h1', {}, 'Il tuo anello'),
-        h('label', { class: 'lbl' }, 'In questo momento…'),
-        choice(draft.ringState, 'in', '💍', 'L\'anello è inserito', null, (v) => { draft.ringState = v; }),
-        choice(draft.ringState, 'break', '⭕️', 'Sono nella settimana di pausa', null, (v) => { draft.ringState = v; }),
-        choice(draft.ringState, 'unknown', '🤷‍♀️', 'Lo registro più tardi', null, (v) => { draft.ringState = v; }),
-        draft.ringState !== 'unknown' ? h('div', {}, h('label', { class: 'lbl' }, draft.ringState === 'in' ? 'Quando l\'hai inserito?' : 'Quando l\'hai tolto?'), at,
-          h('p', { class: 'muted tiny', style: { marginTop: '6px' } }, 'Se non ricordi l\'ora esatta va bene un\'ora indicativa: la puoi modificare dopo.')) : null,
-        h('label', { class: 'lbl', style: { marginTop: '6px' } }, 'Schema'),
-        h('div', { class: 'seg-ctl' },
-          h('button', { 'aria-pressed': String(draft.mode === 'standard'), onclick: () => { draft.mode = 'standard'; draw(); } }, '3 settimane + 1 pausa'),
-          h('button', { 'aria-pressed': String(draft.mode === 'continuous'), onclick: () => { draft.mode = 'continuous'; draw(); } }, 'Continuo (no pausa)')),
-        draft.mode === 'continuous' ? h('p', { class: 'muted tiny' }, 'Dopo 3 settimane si toglie l\'anello e se ne mette subito uno nuovo. Usalo solo se te l\'ha indicato il medico.') : null,
-        h('div', {}, h('label', { class: 'lbl' }, 'Orario preferito per i promemoria'), time),
-        h('div', { class: 'spacer' }),
-        h('button', { class: 'btn', onclick: () => { step = 3; draw(); } }, 'Continua'),
-        h('button', { class: 'btn ghost', onclick: () => { step = 1; draw(); } }, 'Indietro'),
-      ];
-    } else if (step === 2) {
-      const lp = h('input', { type: 'date', class: 'field', value: draft.lastPeriod, max: todayKey() });
-      lp.addEventListener('change', () => { draft.lastPeriod = lp.value; });
-      const cyc = h('input', { type: 'number', class: 'field', value: draft.cycle, min: 18, max: 60, inputmode: 'numeric' });
-      cyc.addEventListener('change', () => { draft.cycle = Math.min(60, Math.max(18, Number(cyc.value) || 28)); });
-      content = [
-        steps(),
-        h('h1', {}, 'Il tuo ciclo'),
-        draft.method === 'none' ? [
-          h('div', {}, h('label', { class: 'lbl' }, 'Primo giorno delle ultime mestruazioni (facoltativo)'), lp),
-          h('div', {}, h('label', { class: 'lbl' }, 'Durata tipica del ciclo, in giorni'), cyc),
-        ] : h('p', { class: 'muted' }, 'Con questo metodo l\'app non fa previsioni: potrai registrare sanguinamenti, sintomi e umore e vedere le tendenze nel tempo.'),
-        h('div', { class: 'spacer' }),
-        h('button', { class: 'btn', onclick: () => { step = 3; draw(); } }, 'Continua'),
-        h('button', { class: 'btn ghost', onclick: () => { step = 1; draw(); } }, 'Indietro'),
-      ];
+      const timeField = h('div', {}, h('label', { class: 'lbl' }, 'Orario dei promemoria'), time);
+      if (m.kind === 'device') {
+        content = [steps(), h('h1', {}, m.label),
+          choice(draft.state, 'in', m.kind === 'device' && draft.method === 'ring' ? 'L\'anello è inserito' : 'Il cerotto è applicato', null, (v) => { draft.state = v; }),
+          choice(draft.state, 'break', 'Sono nella settimana di pausa', null, (v) => { draft.state = v; }),
+          choice(draft.state, 'later', 'Lo registro dopo', null, (v) => { draft.state = v; }),
+          draft.state !== 'later' ? dt(draft.state === 'in' ? (draft.method === 'ring' ? 'Inserito il' : 'Applicato il') : 'Tolto il', 'at') : null,
+          draft.method === 'ring' ? h('div', { class: 'seg-ctl' },
+            h('button', { 'aria-pressed': String(draft.mode === 'standard'), onclick: () => { draft.mode = 'standard'; draw(); } }, '21 + 7 pausa'),
+            h('button', { 'aria-pressed': String(draft.mode === 'continuous'), onclick: () => { draft.mode = 'continuous'; draw(); } }, 'Continuo')) : null,
+          timeField];
+      } else if (m.kind === 'pill') {
+        content = [steps(), h('h1', {}, 'Pillola'),
+          h('label', { class: 'lbl' }, 'Schema del blister'),
+          h('div', { class: 'seg-ctl' }, ['21/7', '24/4', '28/0'].map((v) => h('button', { 'aria-pressed': String(draft.pillDays === v), onclick: () => { draft.pillDays = v; draw(); } }, v === '28/0' ? 'Senza pausa' : v))),
+          dt('Primo giorno del blister attuale', 'at'),
+          timeField];
+      } else if (m.kind === 'interval') {
+        content = [steps(), h('h1', {}, m.label), dt(m.ev.dose, 'at'), timeField];
+      } else {
+        const lp = h('input', { type: 'date', class: 'field', value: draft.lastPeriod, max: todayKey() });
+        lp.addEventListener('change', () => { draft.lastPeriod = lp.value; });
+        const cyc = h('input', { type: 'number', class: 'field', value: draft.cycle, min: 18, max: 60, inputmode: 'numeric' });
+        cyc.addEventListener('change', () => { draft.cycle = Math.min(60, Math.max(18, Number(cyc.value) || 28)); });
+        content = [steps(), h('h1', {}, 'Il tuo ciclo'),
+          h('div', {}, h('label', { class: 'lbl' }, 'Inizio dell\'ultimo ciclo'), lp),
+          h('div', {}, h('label', { class: 'lbl' }, 'Durata tipica (giorni)'), cyc)];
+      }
+      if (m.kind !== 'none' && METHODS[draft.method].kind !== 'none') {
+        // per tutti i metodi: ultimo ciclo facoltativo, migliora la previsione
+        const lp = h('input', { type: 'date', class: 'field', value: draft.lastPeriod, max: todayKey() });
+        lp.addEventListener('change', () => { draft.lastPeriod = lp.value; });
+        content.push(h('div', {}, h('label', { class: 'lbl' }, 'Inizio dell\'ultimo ciclo (facoltativo)'), lp));
+      }
+      content.push(...nav(() => { step = 3; draw(); }, () => { step = 1; draw(); }));
     } else {
-      content = [
-        steps(),
-        h('h1', {}, 'Due cose importanti'),
-        h('div', { class: 'card' }, h('h3', {}, '🔒 Privacy'), h('p', { class: 'muted small' }, 'Tutto resta su questo telefono. Nessun server riceve i tuoi dati. Per non perderli, ogni tanto fai un backup da "Altro".')),
-        h('div', { class: 'card' }, h('h3', {}, '⏰ Promemoria'), h('p', { class: 'muted small' }, draft.method === 'ring'
-          ? 'Le web app non possono mandare notifiche programmate: per i promemoria dell\'anello l\'app crea gli eventi nel Calendario di iPhone, con avviso. Lo trovi in "Altro → Promemoria".'
-          : 'Puoi aggiungere i tuoi promemoria nel Calendario di iPhone.')),
-        h('div', { class: 'card' }, h('h3', {}, '🩺 Non è un dispositivo medico'), h('p', { class: 'muted small' }, 'Le indicazioni sull\'anello riprendono il foglietto illustrativo, ma per dubbi vale sempre il parere di medico o farmacista.')),
+      content = [steps(), h('h1', {}, 'Pronta'),
+        h('div', { class: 'card' }, h('h3', {}, 'Privacy'), h('p', { class: 'muted small' }, 'Niente account né server. Ogni tanto fai un backup da Altro.')),
+        h('div', { class: 'card' }, h('h3', {}, 'Promemoria'), h('p', { class: 'muted small' }, 'Arrivano tramite il Calendario di iPhone: dopo ogni registrazione ti propongo di aggiungerli.')),
+        h('div', { class: 'card' }, h('h3', {}, 'Non è un dispositivo medico'), h('p', { class: 'muted small' }, 'Per i dubbi vale il parere di medico o farmacista.')),
         h('div', { class: 'spacer' }),
-        h('button', { class: 'btn', onclick: finish }, 'Inizia a usare Ciclica'),
-        h('button', { class: 'btn ghost', onclick: () => { step = 2; draw(); } }, 'Indietro'),
-      ];
+        h('button', { class: 'btn', onclick: finish }, 'Inizia'),
+        h('button', { class: 'btn ghost', onclick: () => { step = 2; draw(); } }, 'Indietro')];
     }
     box.replaceChildren(...[content].flat(Infinity).filter(Boolean));
     window.scrollTo(0, 0);
   }
 
   function finish() {
+    const m = METHODS[draft.method];
     store.update((s) => {
       s.profile.name = draft.name;
       s.settings.method = draft.method;
       s.settings.reminderTime = draft.reminderTime;
-      s.settings.ring.mode = draft.mode;
       s.settings.typicalCycle = draft.cycle;
+      if (draft.method === 'ring') s.settings.methods.ring = { ...(s.settings.methods.ring || {}), mode: draft.mode };
+      if (m.kind === 'pill') { const [a, b] = draft.pillDays.split('/').map(Number); s.settings.methods.pill = { ...(s.settings.methods.pill || {}), activeDays: a, breakDays: b }; }
       s.methodHistory.push({ method: draft.method, from: todayKey() });
-      if (draft.method === 'ring' && draft.ringState !== 'unknown' && !isNaN(draft.at)) {
-        s.ringEvents.push({ id: store.uid(), type: draft.ringState === 'in' ? 'insert' : 'remove', at: new Date(draft.at).toISOString() });
+      const at = new Date(draft.at);
+      const push = (type) => s.events.push({ id: store.uid(), method: draft.method, type, at: at.toISOString() });
+      if (!isNaN(at)) {
+        if (m.kind === 'device' && draft.state !== 'later') push(draft.state === 'in' ? 'insert' : 'remove');
+        if (m.kind === 'pill') push('pack');
+        if (m.kind === 'interval') push('dose');
       }
-      if (draft.method === 'none' && draft.lastPeriod) {
-        s.days[draft.lastPeriod] = { ...(s.days[draft.lastPeriod] || {}), flow: 'medium' };
-      }
+      if (draft.lastPeriod) s.days[draft.lastPeriod] = { ...(s.days[draft.lastPeriod] || {}), flow: 'medium' };
       s.setupDone = true;
     });
     store.requestPersistence();
     current = 'today';
     render();
+    if (m.kind !== 'none') setTimeout(offerReminders, 500);
   }
 
   function importFromOnboarding() {
     const input = h('input', { type: 'file', accept: '.json,application/json' });
     input.addEventListener('change', async () => {
       try { store.importJSON(await input.files[0].text()); toast('Backup ripristinato'); render(); }
-      catch (e) { toast(e.message || 'Impossibile leggere il file'); }
+      catch (e) { toast(e.message || 'File non valido'); }
     });
     input.click();
   }
@@ -379,14 +384,15 @@ applyTheme();
 render();
 checkLock();
 
-// aggiorna "Oggi" quando si torna sull'app (es. il giorno dopo)
 let hiddenAt = 0;
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { hiddenAt = Date.now(); return; }
   if (Date.now() - hiddenAt > 60000) checkLock();
-  if (!document.getElementById('sheet-root').children.length) render();
+  if (canRefresh()) render();
 });
-setInterval(() => { if (current === 'today' && !document.hidden && !document.getElementById('sheet-root').children.length) render(); }, 60000);
+// aggiorna "Oggi" ogni minuto, ma mai durante l'onboarding o con un foglio aperto
+function canRefresh() { return store.get().setupDone && !document.getElementById('sheet-root').children.length && !document.body.classList.contains('no-tabs'); }
+setInterval(() => { if (current === 'today' && !document.hidden && canRefresh()) render(); }, 60000);
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('sw.js').catch((e) => console.warn('SW', e));

@@ -1,121 +1,24 @@
-// Logica: ricostruzione dei cicli dell'anello, stato attuale, previsioni, statistiche.
-import { DAY_MS, dayKey, fromKey, addDays, diffDays, addKey } from './dates.js';
+// Logica: stato del metodo, eventi pianificati, previsioni del ciclo, statistiche.
+import { DAY_MS, dayKey, fromKey, addDays, diffDays, addKey, withTime } from './dates.js';
+import { METHODS, cfgOf, eventsOf } from './methods.js';
 
 const BLEED = new Set(['light', 'medium', 'heavy']);
 const HOUR = 3600000;
 
-// ---------- Anello ----------
-
-export function ringCycles(events) {
-  const cycles = [];
-  let cur = null;
-  for (const e of events) {
-    const at = new Date(e.at);
-    if (e.type === 'insert') {
-      if (cur && !cur.removedAt) { cur.removedAt = at; cur.swapped = true; cur.removeId = null; }
-      cur = { insertedAt: at, insertId: e.id, removedAt: null, removeId: null, outs: [] };
-      cycles.push(cur);
-    } else if (e.type === 'remove') {
-      if (cur && !cur.removedAt) { cur.removedAt = at; cur.removeId = e.id; }
-    } else if (e.type === 'out') {
-      if (cur && !cur.removedAt) cur.outs.push({ at, back: null, id: e.id });
-    } else if (e.type === 'back') {
-      const last = cur && cur.outs[cur.outs.length - 1];
-      if (last && !last.back) { last.back = at; last.backId = e.id; }
-    }
-  }
-  // intervallo di pausa = da rimozione al successivo inserimento
-  for (let i = 0; i < cycles.length; i++) {
-    const c = cycles[i];
-    const next = cycles[i + 1];
-    c.nextInsertAt = next ? next.insertedAt : null;
-    c.breakMs = c.removedAt && next && !c.swapped ? next.insertedAt - c.removedAt : null;
-    c.inMs = c.removedAt ? c.removedAt - c.insertedAt : null;
-    c.outMs = c.outs.reduce((sum, o) => sum + ((o.back || (c.removedAt || new Date())) - o.at), 0);
-    c.maxOutMs = c.outs.reduce((m, o) => Math.max(m, (o.back || (c.removedAt || new Date())) - o.at), 0);
-  }
-  return cycles;
+// ---------------- statistica ----------------
+export function median(arr) {
+  if (!arr.length) return null;
+  const s = [...arr].sort((a, b) => a - b);
+  const m = Math.floor(s.length / 2);
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 }
-
-export function ringStatus(state, now = new Date()) {
-  const cfg = state.settings.ring;
-  const cycles = ringCycles(state.ringEvents);
-  const last = cycles[cycles.length - 1];
-  if (!last) return { kind: 'empty', cycles };
-
-  if (!last.removedAt) {
-    const inserted = last.insertedAt;
-    const planned = addDays(inserted, cfg.inDays);
-    const limit = addDays(inserted, cfg.maxDays);
-    const day = Math.floor((now - inserted) / DAY_MS) + 1;
-    const openOut = last.outs.find((o) => !o.back);
-    const week = Math.min(Math.ceil(day / 7), 4);
-    const base = { cycles, cycle: last, inserted, planned, limit, day, week, continuous: cfg.mode === 'continuous' };
-    if (openOut) {
-      const outFor = now - openOut.at;
-      return { ...base, kind: 'out', outSince: openOut.at, outFor, outLimit: cfg.outLimitHours * HOUR, outOver: outFor > cfg.outLimitHours * HOUR };
-    }
-    let urgency = 'ok';
-    if (now > limit) urgency = 'danger';
-    else if (now > planned) urgency = 'late';
-    else if (planned - now < DAY_MS) urgency = 'soon';
-    return { ...base, kind: 'in', urgency };
-  }
-
-  const removed = last.removedAt;
-  // stesso giorno della settimana, all'ora abituale di inserimento
-  const planned = addDays(removed, cfg.breakDays);
-  planned.setHours(last.insertedAt.getHours(), last.insertedAt.getMinutes(), 0, 0);
-  const day = Math.floor((now - removed) / DAY_MS) + 1;
-  let urgency = 'ok';
-  if (now > planned) urgency = 'late';
-  else if (planned - now < DAY_MS) urgency = 'soon';
-  return { cycles, cycle: last, kind: 'break', removed, planned, day, urgency };
+export function mad(arr) {
+  const c = median(arr);
+  return median(arr.map((x) => Math.abs(x - c)));
 }
+const avg = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
 
-// Prossimi eventi pianificati (rimozione/inserimento/cambio) a partire dallo stato attuale
-export function upcomingRingEvents(state, count = 12, now = new Date()) {
-  const cfg = state.settings.ring;
-  const st = ringStatus(state, now);
-  const out = [];
-  if (st.kind === 'empty') return out;
-  const continuous = cfg.mode === 'continuous';
-  let t; let next;
-  if (st.kind === 'in' || st.kind === 'out') { t = st.planned; next = continuous ? 'change' : 'remove'; }
-  else { t = st.planned; next = 'insert'; }
-  while (out.length < count) {
-    out.push({ type: next, at: new Date(t) });
-    if (next === 'remove') { t = addDays(t, cfg.breakDays); next = 'insert'; }
-    else { t = addDays(t, cfg.inDays); next = continuous ? 'change' : 'remove'; }
-  }
-  return out;
-}
-
-// In che fase dell'anello era un certo giorno
-export function ringPhaseOn(cycles, key, cfg) {
-  const d = fromKey(key);
-  const dEnd = addDays(d, 1);
-  for (let i = cycles.length - 1; i >= 0; i--) {
-    const c = cycles[i];
-    if (c.insertedAt < dEnd) {
-      const end = c.removedAt || new Date(8640000000000000);
-      if (d < end) {
-        const day = diffDays(c.insertedAt, d) + 1;
-        return { phase: 'in', day, week: Math.min(Math.ceil(day / 7), 4), cycle: c };
-      }
-      if (c.nextInsertAt ? d < c.nextInsertAt : true) {
-        const day = diffDays(c.removedAt, d) + 1;
-        if (!c.nextInsertAt && day > (cfg ? cfg.breakDays + 7 : 14)) return null;
-        return { phase: 'break', day, cycle: c };
-      }
-      return null;
-    }
-  }
-  return null;
-}
-
-// ---------- Sanguinamenti ----------
-
+// ---------------- sanguinamenti ----------------
 export function bleedEpisodes(days) {
   const keys = Object.keys(days).filter((k) => BLEED.has(days[k].flow)).sort();
   const eps = [];
@@ -128,128 +31,399 @@ export function bleedEpisodes(days) {
   return eps;
 }
 
-function avg(arr) { return arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : null; }
-function median(arr) {
-  if (!arr.length) return null;
-  const s = [...arr].sort((a, b) => a - b);
-  const m = Math.floor(s.length / 2);
-  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+function ongoingBleed(state, today) {
+  const eps = bleedEpisodes(state.days);
+  const last = eps[eps.length - 1];
+  if (last && diffDays(last.end, today) <= 1 && last.start <= today) return last;
+  return null;
 }
 
-// Abbina ogni sanguinamento "da sospensione" alla rimozione dell'anello che lo precede
+// ---------------- anello / cerotto ----------------
+export function deviceCycles(state, id = state.settings.method) {
+  const cycles = [];
+  let cur = null;
+  for (const e of eventsOf(state, id)) {
+    const at = new Date(e.at);
+    if (e.type === 'insert') {
+      if (cur && !cur.removedAt) { cur.removedAt = at; cur.swapped = true; }
+      cur = { insertedAt: at, insertId: e.id, lastChange: at, changes: [], removedAt: null, removeId: null, outs: [] };
+      cycles.push(cur);
+    } else if (e.type === 'change') {
+      if (cur && !cur.removedAt) { cur.changes.push(at); cur.lastChange = at; }
+    } else if (e.type === 'remove') {
+      if (cur && !cur.removedAt) { cur.removedAt = at; cur.removeId = e.id; }
+    } else if (e.type === 'out') {
+      if (cur && !cur.removedAt) cur.outs.push({ at, back: null });
+    } else if (e.type === 'back') {
+      const o = cur && cur.outs[cur.outs.length - 1];
+      if (o && !o.back) o.back = at;
+    }
+  }
+  const now = new Date();
+  cycles.forEach((c, i) => {
+    const next = cycles[i + 1];
+    c.nextInsertAt = next ? next.insertedAt : null;
+    c.breakMs = c.removedAt && next && !c.swapped ? next.insertedAt - c.removedAt : null;
+    c.inMs = c.removedAt ? c.removedAt - c.insertedAt : null;
+    c.outMs = c.outs.reduce((s, o) => s + ((o.back || c.removedAt || now) - o.at), 0);
+    c.maxOutMs = c.outs.reduce((m, o) => Math.max(m, (o.back || c.removedAt || now) - o.at), 0);
+  });
+  return cycles;
+}
+
+function lastEventId(state) {
+  const evs = eventsOf(state);
+  return evs.length ? evs[evs.length - 1].id : null;
+}
+function overrideFor(state) {
+  const o = state.settings.nextOverride;
+  return o && o.afterId === lastEventId(state) ? new Date(o.at) : null;
+}
+
+// Prossimo evento previsto (cambio settimanale, rimozione, inserimento) per anello/cerotto
+function deviceNext(state, c, cfg) {
+  if (!c.removedAt) {
+    const removeAt = addDays(c.insertedAt, cfg.inDays);
+    if (cfg.changeEvery) {
+      const nextChange = addDays(c.lastChange, cfg.changeEvery);
+      if (nextChange < addDays(removeAt, -1)) return { type: 'change', at: nextChange };
+    }
+    return { type: cfg.mode === 'continuous' ? 'change-cycle' : 'remove', at: removeAt };
+  }
+  const ins = addDays(c.removedAt, cfg.breakDays);
+  ins.setHours(c.insertedAt.getHours(), c.insertedAt.getMinutes(), 0, 0);
+  return { type: 'insert', at: ins };
+}
+
+export function deviceStatus(state, now = new Date()) {
+  const cfg = cfgOf(state);
+  const cycles = deviceCycles(state);
+  const c = cycles[cycles.length - 1];
+  if (!c) return { kind: 'empty', cycles, cfg };
+  const next = deviceNext(state, c, cfg);
+  const ov = overrideFor(state);
+  if (ov) next.at = ov;
+  if (!c.removedAt) {
+    const day = Math.floor((now - c.insertedAt) / DAY_MS) + 1;
+    const week = Math.min(Math.ceil(day / 7), 4);
+    const base = { cycles, cycle: c, cfg, next, day, week, inserted: c.insertedAt };
+    const open = c.outs.find((o) => !o.back);
+    if (open) {
+      const outFor = now - open.at;
+      return { ...base, kind: 'out', outSince: open.at, outFor, outLimit: cfg.outLimitHours * HOUR, outOver: outFor > cfg.outLimitHours * HOUR };
+    }
+    let urgency = 'ok';
+    if (now > new Date(next.at.getTime() + cfg.lateHours * HOUR)) urgency = 'danger';
+    else if (now > next.at) urgency = 'late';
+    else if (next.at - now < DAY_MS) urgency = 'soon';
+    return { ...base, kind: 'in', urgency };
+  }
+  const day = Math.floor((now - c.removedAt) / DAY_MS) + 1;
+  let urgency = 'ok';
+  if (now > next.at) urgency = 'late';
+  else if (next.at - now < DAY_MS) urgency = 'soon';
+  return { cycles, cycle: c, cfg, next, kind: 'break', removed: c.removedAt, day, urgency };
+}
+
+export function devicePhaseOn(cycles, key) {
+  const d = fromKey(key);
+  const dEnd = addDays(d, 1);
+  for (let i = cycles.length - 1; i >= 0; i--) {
+    const c = cycles[i];
+    if (c.insertedAt >= dEnd) continue;
+    const end = c.removedAt || new Date(8.64e15);
+    if (d < end) { const day = diffDays(c.insertedAt, d) + 1; return { phase: 'in', day, week: Math.min(Math.ceil(day / 7), 4), cycle: c }; }
+    if (!c.nextInsertAt || d < c.nextInsertAt) {
+      const day = diffDays(c.removedAt, d) + 1;
+      if (!c.nextInsertAt && day > 14) return null;
+      return { phase: 'break', day, cycle: c };
+    }
+    return null;
+  }
+  return null;
+}
+
+// ---------------- pillola ----------------
+export function pillStatus(state, now = new Date()) {
+  const cfg = cfgOf(state, 'pill');
+  const evs = eventsOf(state, 'pill');
+  const today = dayKey(now);
+  const packs = evs.filter((e) => e.type === 'pack' && dayKey(e.at) <= today);
+  if (!packs.length) return { kind: 'empty', cfg };
+  const len = cfg.activeDays + cfg.breakDays;
+  let start = dayKey(packs[packs.length - 1].at);
+  // se il blister è finito senza registrarne uno nuovo, si assume la ripartenza puntuale
+  while (diffDays(start, today) >= len) start = addKey(start, len);
+  const day = diffDays(start, today) + 1;
+  const takenKeys = new Set(evs.filter((e) => e.type === 'pill').map((e) => dayKey(e.at)));
+  const takenToday = evs.filter((e) => e.type === 'pill' && dayKey(e.at) === today).pop();
+  const active = day <= cfg.activeDays;
+  // si contano solo i giorni da quando si registrano le pillole nell'app
+  const firstPill = [...takenKeys].sort()[0];
+  let missed = 0;
+  for (let i = 0; i < Math.min(day - 1, cfg.activeDays); i++) {
+    const k = addKey(start, i);
+    if (firstPill && k > firstPill && !takenKeys.has(k)) missed++;
+  }
+  const due = withTime(now, state.settings.reminderTime);
+  const late = active && !takenToday && now - due > cfg.lateHours * HOUR;
+  const breakStart = cfg.breakDays ? addKey(start, cfg.activeDays) : null;
+  const nextPack = withTime(fromKey(addKey(start, len)), state.settings.reminderTime);
+  return { kind: active ? 'active' : 'break', cfg, start, day, len, active, takenToday, takenKeys, missed, late, due, breakStart, nextPack };
+}
+
+// ---------------- metodi a scadenza (iniezione, impianto, spirale) ----------------
+export function intervalStatus(state, now = new Date()) {
+  const cfg = cfgOf(state);
+  const doses = eventsOf(state).filter((e) => e.type === 'dose');
+  if (!doses.length) return { kind: 'empty', cfg };
+  const last = new Date(doses[doses.length - 1].at);
+  let due = withTime(addDays(last, cfg.everyDays), state.settings.reminderTime);
+  const ov = overrideFor(state);
+  if (ov) due = ov;
+  const daysLeft = diffDays(now, due);
+  let urgency = 'ok';
+  if (daysLeft < 0) urgency = 'late';
+  else if (daysLeft <= cfg.warnDays) urgency = 'soon';
+  return { kind: 'active', cfg, last, due, daysLeft, urgency };
+}
+
+// ---------------- eventi futuri (per Oggi, calendario, promemoria) ----------------
+export function upcomingEvents(state, count = 12, now = new Date()) {
+  const m = METHODS[state.settings.method];
+  const out = [];
+  if (!m) return out;
+  if (m.kind === 'device') {
+    const st = deviceStatus(state, now);
+    if (st.kind === 'empty') return out;
+    const cfg = st.cfg;
+    // simulazione in avanti
+    let c = { insertedAt: st.cycle.insertedAt, lastChange: st.cycle.lastChange, removedAt: st.cycle.removedAt };
+    let ev = st.next;
+    while (out.length < count) {
+      out.push({ type: ev.type === 'change-cycle' ? 'change' : ev.type, at: new Date(ev.at) });
+      if (ev.type === 'change') c = { ...c, lastChange: ev.at };
+      else if (ev.type === 'remove') c = { ...c, removedAt: ev.at };
+      else c = { insertedAt: ev.at, lastChange: ev.at, removedAt: null };
+      ev = deviceNext(state, c, cfg);
+    }
+  } else if (m.kind === 'pill') {
+    const st = pillStatus(state, now);
+    if (st.kind === 'empty') return out;
+    for (let i = 0; i < count; i++) {
+      const packAt = addDays(st.nextPack, i * st.len);
+      if (st.cfg.breakDays) out.push({ type: 'break', at: withTime(addDays(packAt, -st.cfg.breakDays), state.settings.reminderTime) });
+      out.push({ type: 'pack', at: packAt });
+    }
+    out.sort((a, b) => a.at - b.at);
+    return out.filter((e) => e.at > now).slice(0, count);
+  } else if (m.kind === 'interval') {
+    const st = intervalStatus(state, now);
+    if (st.kind !== 'empty') out.push({ type: 'dose', at: st.due });
+  }
+  return out;
+}
+
+export function eventTitle(state, type) {
+  const m = METHODS[state.settings.method];
+  if (m.kind === 'pill') return { pack: 'Inizia un nuovo blister', break: 'Inizia la pausa', pill: 'Prendi la pillola' }[type];
+  if (m.kind === 'interval') return m.todo.dose;
+  return m.todo[type] || '';
+}
+
+// ---------------- previsione del ciclo ----------------
+// Sanguinamento da sospensione: a partire da una data "trigger" (rimozione o inizio pausa)
+function withdrawalTriggers(state) {
+  const m = METHODS[state.settings.method];
+  if (m.kind === 'device') {
+    return deviceCycles(state).filter((c) => c.removedAt && !c.swapped).map((c) => dayKey(c.removedAt));
+  }
+  if (m.kind === 'pill') {
+    const cfg = cfgOf(state, 'pill');
+    if (!cfg.breakDays) return [];
+    return eventsOf(state, 'pill').filter((e) => e.type === 'pack').map((e) => addKey(dayKey(e.at), cfg.activeDays));
+  }
+  return [];
+}
+
 export function withdrawalStats(state) {
-  const cycles = ringCycles(state.ringEvents).filter((c) => c.removedAt && !c.swapped);
   const eps = bleedEpisodes(state.days);
   const matched = [];
-  for (const c of cycles) {
-    const rk = dayKey(c.removedAt);
-    const ep = eps.find((e) => { const o = diffDays(rk, e.start); return o >= -1 && o <= 7; });
-    if (ep) matched.push({ cycle: c, ep, offset: diffDays(rk, ep.start), length: ep.length });
+  for (const t of withdrawalTriggers(state)) {
+    const ep = eps.find((e) => { const o = diffDays(t, e.start); return o >= -1 && o <= 7; });
+    if (ep) matched.push({ trigger: t, ep, offset: diffDays(t, ep.start), length: ep.length });
   }
-  const offsets = matched.map((m) => m.offset);
-  const lengths = matched.map((m) => m.length);
+  const offs = matched.map((x) => x.offset);
+  const lens = matched.map((x) => x.length);
   return {
     matched,
-    offset: offsets.length ? Math.round(median(offsets)) : 2,
-    length: lengths.length ? Math.round(median(lengths)) : 4,
+    offset: offs.length ? Math.round(median(offs)) : 2,
+    length: lens.length ? Math.round(median(lens)) : 4,
+    half: offs.length >= 3 ? Math.max(1, Math.ceil(mad(offs) * 1.5)) : 1,
     samples: matched.length,
   };
 }
 
-// Statistiche del ciclo naturale (metodo "nessuno")
-export function naturalStats(state) {
-  const eps = bleedEpisodes(state.days);
-  const intervals = [];
+// Algoritmo statistico (ispirato a freeperiod): mediana degli ultimi 6 cicli validi,
+// fascia di incertezza da MAD (deviazione assoluta mediana).
+export function statPrediction(state, now = new Date()) {
+  const today = dayKey(now);
+  const eps = bleedEpisodes(state.days).filter((e) => e.start <= today);
+  const natural = !!METHODS[state.settings.method]?.natural;
+  if (!eps.length) return { kind: 'nodata' };
+  const last = eps[eps.length - 1];
+  const cycleDay = diffDays(last.start, today) + 1;
+  const lengths = [];
   for (let i = 1; i < eps.length; i++) {
     const n = diffDays(eps[i - 1].start, eps[i].start);
-    if (n >= 15 && n <= 60) intervals.push(n);
+    if (n >= 15 && n <= 90) lengths.push(n);
   }
-  const recent = intervals.slice(-6);
-  const cycle = recent.length ? Math.round(avg(recent)) : state.settings.typicalCycle;
-  const lens = eps.slice(-6).map((e) => e.length).filter((n) => n <= 12);
-  const period = lens.length ? Math.round(avg(lens)) : state.settings.typicalPeriod;
-  const spread = recent.length >= 2 ? Math.max(...recent) - Math.min(...recent) : null;
-  return { eps, intervals, cycle, period, spread, samples: recent.length, lastStart: eps.length ? eps[eps.length - 1].start : null };
+  const recent = lengths.slice(-12);
+  const plen = eps.slice(-12).map((e) => e.length).filter((n) => n <= 12);
+  const periodLength = plen.length ? Math.round(median(plen)) : 5;
+  let centre; let half; let spread; let basis;
+  if (!recent.length) {
+    if (!natural) return { kind: 'need', cycleDay, samples: 0 };
+    centre = state.settings.typicalCycle || 28; half = 3; spread = 2.5; basis = 'user';
+  } else {
+    centre = Math.round(median(recent.slice(-6)));
+    const mn = Math.min(...recent); const mx = Math.max(...recent);
+    if (recent.length <= 2) { half = Math.max(2, Math.ceil((mx - mn) / 2)); spread = Math.max(1.5, (mx - mn) / 2); basis = 'early'; }
+    else { const d = mad(recent); half = Math.max(1, Math.ceil(d * 1.5)); spread = Math.max(1, d * 1.4826); basis = 'history'; }
+    if (half > 7) return { kind: 'varies', min: mn, max: mx, samples: recent.length, cycleDay };
+  }
+  const centreKey = addKey(last.start, centre);
+  const earliest = addKey(centreKey, -half);
+  const latest = addKey(centreKey, half);
+  const base = { centre: centreKey, earliest, latest, half, spread, periodLength, cycleLength: centre, basis, samples: recent.length, cycleDay, lastStart: last.start };
+  if (today > latest) return { ...base, kind: 'late', daysLate: diffDays(centreKey, today) };
+  return { ...base, kind: 'range' };
 }
 
-// ---------- Previsioni per il calendario ----------
-// Restituisce mappa key -> {predBleed, fertile, ovulation, plannedInsert, plannedRemove, plannedChange}
+// Probabilità giorno per giorno (distribuzione normale dell'inizio): 'likely' ≥60%, 'possible' ≥30%
+function chances(centreKey, spread, length, possibleFrom = 0.3) {
+  const reach = Math.ceil(spread * 4);
+  const w = []; for (let i = -reach; i <= reach; i++) w.push(Math.exp(-(i * i) / (2 * spread * spread)));
+  const tot = w.reduce((a, b) => a + b, 0);
+  const out = {};
+  for (let off = -reach; off < reach + length; off++) {
+    let p = 0; for (let j = off - length + 1; j <= off; j++) p += w[j + reach] || 0;
+    p /= tot;
+    if (p >= 0.6) out[addKey(centreKey, off)] = 'likely';
+    else if (p >= possibleFrom) out[addKey(centreKey, off)] = 'possible';
+  }
+  return out;
+}
+
+// Prossimo ciclo per la schermata Oggi
+export function nextBleed(state, now = new Date()) {
+  const today = dayKey(now);
+  const m = METHODS[state.settings.method];
+  const ongoing = ongoingBleed(state, today);
+  if (ongoing) return { kind: 'ongoing', day: diffDays(ongoing.start, today) + 1, start: ongoing.start };
+
+  if (m.kind === 'device' || m.kind === 'pill') {
+    const ws = withdrawalStats(state);
+    let trigger = null;
+    if (m.kind === 'device') {
+      const st = deviceStatus(state, now);
+      if (st.kind === 'empty') return { kind: 'none' };
+      if (st.kind === 'break') {
+        const t = dayKey(st.removed);
+        const startedAfter = bleedEpisodes(state.days).some((e) => diffDays(t, e.start) >= -1);
+        if (!startedAfter) trigger = t;
+      }
+      if (!trigger) {
+        const rem = upcomingEvents(state, 6, now).find((e) => e.type === 'remove');
+        if (!rem) return { kind: 'continuous' };
+        trigger = dayKey(rem.at);
+      }
+    } else {
+      const st = pillStatus(state, now);
+      if (st.kind === 'empty') return { kind: 'none' };
+      if (!st.cfg.breakDays) return { kind: 'continuous' };
+      trigger = st.breakStart;
+      const startedAfter = bleedEpisodes(state.days).some((e) => diffDays(trigger, e.start) >= -1);
+      if (trigger < addKey(today, -7) || startedAfter) trigger = addKey(st.breakStart, st.len);
+    }
+    const centre = addKey(trigger, ws.offset);
+    const earliest = addKey(centre, -ws.half);
+    const latest = addKey(centre, ws.half);
+    if (today > latest) return { kind: 'late', daysLate: diffDays(centre, today), centre, earliest, latest, periodLength: ws.length, samples: ws.samples, withdrawal: true };
+    return { kind: 'range', centre, earliest, latest, periodLength: ws.length, samples: ws.samples, withdrawal: true };
+  }
+  const p = statPrediction(state, now);
+  if (!m.natural && p.kind === 'range' && p.samples < 2) return { kind: 'need' };
+  return p;
+}
+
+// Mappa per il calendario: key -> {bleed: 'likely'|'possible', fertile, ovulation, planned: [{type, at}]}
 export function predictions(state, horizonDays = 120, now = new Date()) {
   const map = {};
-  const mark = (k, prop, val = true) => { (map[k] = map[k] || {})[prop] = val; };
+  const mark = (k, prop, v = true) => { (map[k] = map[k] || {})[prop] = v; };
   const today = dayKey(now);
-  const method = state.settings.method;
+  const m = METHODS[state.settings.method];
 
-  if (method === 'ring') {
+  for (const e of upcomingEvents(state, 40, now)) {
+    const k = dayKey(e.at);
+    if (diffDays(today, k) > horizonDays) break;
+    (map[k] = map[k] || {}).planned = [...(map[k]?.planned || []), e];
+  }
+
+  if (m.kind === 'device' || m.kind === 'pill') {
     const ws = withdrawalStats(state);
-    const st = ringStatus(state, now);
-    const events = upcomingRingEvents(state, Math.ceil(horizonDays / 14) + 2, now);
-    for (const e of events) {
-      const k = dayKey(e.at);
-      if (diffDays(today, k) > horizonDays) break;
-      mark(k, e.type === 'insert' ? 'plannedInsert' : e.type === 'remove' ? 'plannedRemove' : 'plannedChange', e.at);
-      if (e.type === 'remove') {
-        for (let i = 0; i < ws.length; i++) mark(addKey(k, ws.offset + i), 'predBleed');
+    const nb = nextBleed(state, now);
+    const triggers = [];
+    if (nb.kind === 'range' || nb.kind === 'late') triggers.push(addKey(nb.centre, -ws.offset));
+    if (m.kind === 'device') {
+      for (const e of upcomingEvents(state, 40, now)) if (e.type === 'remove') triggers.push(dayKey(e.at));
+    } else {
+      const st = pillStatus(state, now);
+      if (st.kind !== 'empty' && st.cfg.breakDays) for (let i = 1; i < 6; i++) triggers.push(addKey(st.breakStart, i * st.len));
+    }
+    for (const t of new Set(triggers)) {
+      const c = addKey(t, ws.offset);
+      for (let i = -ws.half; i < ws.length + ws.half; i++) {
+        const k = addKey(c, i);
+        if (k < today || diffDays(today, k) > horizonDays) continue;
+        mark(k, 'bleed', i >= 0 && i < ws.length ? 'likely' : 'possible');
       }
     }
-    // pausa in corso e sanguinamento non ancora registrato
-    if (st.kind === 'break') {
-      const rk = dayKey(st.removed);
-      const started = bleedEpisodes(state.days).some((e) => diffDays(rk, e.start) >= -1);
-      if (!started) for (let i = 0; i < ws.length; i++) { const k = addKey(rk, ws.offset + i); if (k >= today) mark(k, 'predBleed'); }
-    }
-  } else if (method === 'none') {
-    const ns = naturalStats(state);
-    if (ns.lastStart) {
-      let start = addKey(ns.lastStart, ns.cycle);
-      // se in ritardo, la previsione resta su oggi
-      while (diffDays(today, start) <= horizonDays) {
-        if (start >= today || diffDays(start, today) < ns.period) {
-          for (let i = 0; i < ns.period; i++) mark(addKey(start, i), 'predBleed');
+  } else {
+    const p = statPrediction(state, now);
+    if ((p.kind === 'range' || p.kind === 'late') && (m.natural || p.samples >= 2)) {
+      let centre = p.kind === 'late' ? today : p.centre;
+      const first = chances(centre, p.spread, p.periodLength);
+      const second = p.basis === 'user' ? {} : chances(addKey(centre, p.cycleLength), p.spread * Math.SQRT2, p.periodLength, 0.2);
+      for (const [k, v] of Object.entries({ ...second, ...first })) if (k >= today) mark(k, 'bleed', v);
+      if (m.kind === 'none' && state.settings.showFertile && p.kind === 'range') {
+        for (const c of [p.centre, addKey(p.centre, p.cycleLength)]) {
+          const ov = addKey(c, -14);
+          if (ov < today) continue;
+          mark(ov, 'ovulation');
+          for (let i = -5; i <= 1; i++) mark(addKey(ov, i), 'fertile');
         }
-        if (state.settings.showFertile) {
-          const ov = addKey(start, -14);
-          if (ov >= today) {
-            mark(ov, 'ovulation');
-            for (let i = -5; i <= 1; i++) mark(addKey(ov, i), 'fertile');
-          }
-        }
-        start = addKey(start, ns.cycle);
       }
     }
   }
   return map;
 }
 
-export function nextNaturalPeriod(state, now = new Date()) {
-  const ns = naturalStats(state);
-  if (!ns.lastStart) return null;
-  const today = dayKey(now);
-  const next = addKey(ns.lastStart, ns.cycle);
-  const late = diffDays(next, today);
-  const cycleDay = diffDays(ns.lastStart, today) + 1;
-  return { ...ns, next, late: late > 0 ? late : 0, cycleDay, ovulation: addKey(next, -14) };
-}
-
-// ---------- Analisi ----------
-
-export function ringReport(state) {
-  const cfg = state.settings.ring;
-  const cycles = ringCycles(state.ringEvents);
+// ---------------- analisi ----------------
+export function deviceReport(state) {
+  const cfg = cfgOf(state);
+  const cycles = deviceCycles(state);
   const ws = withdrawalStats(state);
   const rows = cycles.map((c, i) => {
     const plannedRemoval = addDays(c.insertedAt, cfg.inDays);
     const removalDelayH = c.removedAt && !c.swapped ? (c.removedAt - plannedRemoval) / HOUR : null;
     const breakDelayH = c.breakMs != null ? (c.nextInsertAt - addDays(c.removedAt, cfg.breakDays)) / HOUR : null;
-    const m = ws.matched.find((x) => x.cycle.insertId === c.insertId);
-    // spotting/sanguinamento durante l'anello
+    const mt = c.removedAt ? ws.matched.find((x) => x.trigger === dayKey(c.removedAt)) : null;
     let spotDays = 0;
-    {
-      const end = c.removedAt || new Date();
-      for (let d = new Date(c.insertedAt); d < end; d = addDays(d, 1)) {
-        const f = (state.days[dayKey(d)] || {}).flow;
-        if (f && f !== 'none' && dayKey(d) !== dayKey(c.insertedAt)) spotDays++;
-      }
+    const end = c.removedAt || new Date();
+    for (let d = addDays(c.insertedAt, 1); d < end; d = addDays(d, 1)) {
+      const f = (state.days[dayKey(d)] || {}).flow;
+      if (f && f !== 'none') spotDays++;
     }
     return {
       n: i + 1, cycle: c,
@@ -257,56 +431,91 @@ export function ringReport(state) {
       breakDays: c.breakMs != null ? c.breakMs / DAY_MS : null,
       removalDelayH, breakDelayH,
       outs: c.outs.length, outHours: c.outMs / HOUR, maxOutHours: c.maxOutMs / HOUR,
-      bleedOffset: m ? m.offset : null, bleedLength: m ? m.length : null,
-      spotDays,
+      bleedOffset: mt ? mt.offset : null, bleedLength: mt ? mt.length : null, spotDays,
     };
   });
   const closed = rows.filter((r) => r.removalDelayH != null);
   const onTime = closed.filter((r) => Math.abs(r.removalDelayH) <= 12 && (r.breakDelayH == null || r.breakDelayH <= 12));
-  const longOut = rows.filter((r) => r.maxOutHours > cfg.outLimitHours).length;
   return {
-    rows, ws,
+    rows, ws, cfg,
     adherence: closed.length ? Math.round((onTime.length / closed.length) * 100) : null,
     closedCount: closed.length,
-    longOut,
-    avgSpot: rows.length ? avg(rows.map((r) => r.spotDays)) : null,
+    longOut: rows.filter((r) => r.maxOutHours > cfg.outLimitHours).length,
   };
 }
 
+export function pillReport(state, now = new Date()) {
+  const cfg = cfgOf(state, 'pill');
+  const evs = eventsOf(state, 'pill');
+  const packs = evs.filter((e) => e.type === 'pack').map((e) => dayKey(e.at));
+  if (!packs.length) return null;
+  const taken = new Set(evs.filter((e) => e.type === 'pill').map((e) => dayKey(e.at)));
+  const today = dayKey(now);
+  let activeDays = 0; let takenDays = 0; let lateDays = 0;
+  const lateKeys = new Set();
+  for (const e of evs.filter((x) => x.type === 'pill')) {
+    const due = withTime(new Date(e.at), state.settings.reminderTime);
+    if (new Date(e.at) - due > cfg.lateHours * HOUR) lateKeys.add(dayKey(e.at));
+  }
+  const len = cfg.activeDays + cfg.breakDays;
+  const firstPill = [...taken].sort()[0];
+  if (!firstPill) return { activeDays: 0, takenDays: 0, missed: 0, lateDays: 0, adherence: null, packs: packs.length };
+  for (let k = firstPill > packs[0] ? firstPill : packs[0]; k < today; k = addKey(k, 1)) {
+    const lastPack = packs.filter((p) => p <= k).pop();
+    let d = diffDays(lastPack, k) % len;
+    if (d < cfg.activeDays) { activeDays++; if (taken.has(k)) takenDays++; if (lateKeys.has(k)) lateDays++; }
+  }
+  return { activeDays, takenDays, missed: activeDays - takenDays, lateDays, adherence: activeDays ? Math.round((takenDays / activeDays) * 100) : null, packs: packs.length };
+}
+
 export function phaseOfDay(state, key, cycles) {
-  if (state.settings.method === 'ring') {
-    const p = ringPhaseOn(cycles, key, state.settings.ring);
+  const m = METHODS[state.settings.method];
+  if (m.kind === 'device') {
+    const p = devicePhaseOn(cycles, key);
     if (!p) return null;
-    return p.phase === 'in' ? (p.week >= 4 ? 'Anello oltre 3 sett.' : `Anello sett. ${p.week}`) : 'Pausa';
+    return p.phase === 'in' ? (p.week >= 4 ? 'Oltre 3 settimane' : `Settimana ${p.week}`) : 'Pausa';
   }
-  if (state.settings.method === 'none') {
-    const f = (state.days[key] || {}).flow;
-    if (BLEED.has(f)) return 'Mestruazioni';
-    const eps = bleedEpisodes(state.days);
-    const nextEp = eps.find((e) => e.start > key);
-    if (nextEp && diffDays(key, nextEp.start) <= 7) return 'Premestruale';
-    const prev = [...eps].reverse().find((e) => e.start <= key);
-    if (prev && diffDays(prev.start, key) < 14) return 'Prima metà';
-    if (prev) return 'Seconda metà';
+  if (m.kind === 'pill') {
+    const st = pillStatus(state, fromKey(key));
+    if (st.kind === 'empty') return null;
+    return st.active ? `Settimana ${Math.min(Math.ceil(st.day / 7), 4)}` : 'Pausa';
   }
+  const f = (state.days[key] || {}).flow;
+  if (BLEED.has(f)) return 'Mestruazioni';
+  const eps = bleedEpisodes(state.days);
+  const nextEp = eps.find((e) => e.start > key);
+  if (nextEp && diffDays(key, nextEp.start) <= 7) return 'Premestruale';
+  const prev = [...eps].reverse().find((e) => e.start <= key);
+  if (prev && diffDays(prev.start, key) < 14) return 'Prima metà';
+  if (prev) return 'Seconda metà';
   return null;
 }
 
 export function symptomStats(state, sinceDays = 180, now = new Date()) {
-  const cycles = ringCycles(state.ringEvents);
+  const cycles = METHODS[state.settings.method].kind === 'device' ? deviceCycles(state) : [];
   const since = dayKey(addDays(now, -sinceDays));
-  const byPhase = {}; // phase -> {days, counts:{}}
-  const total = {};
-  const moods = {};
+  const byPhase = {}; const total = {}; const moods = {};
   let painSum = 0; let painN = 0;
   for (const [k, d] of Object.entries(state.days)) {
     if (k < since) continue;
     const ph = phaseOfDay(state, k, cycles) || 'Altro';
-    const bucket = (byPhase[ph] = byPhase[ph] || { days: 0, counts: {} });
-    bucket.days++;
-    for (const s of d.symptoms || []) { bucket.counts[s] = (bucket.counts[s] || 0) + 1; total[s] = (total[s] || 0) + 1; }
-    for (const m of d.moods || []) moods[m] = (moods[m] || 0) + 1;
+    const b = (byPhase[ph] = byPhase[ph] || { days: 0, counts: {} });
+    b.days++;
+    for (const s of d.symptoms || []) { b.counts[s] = (b.counts[s] || 0) + 1; total[s] = (total[s] || 0) + 1; }
+    for (const mo of d.moods || []) moods[mo] = (moods[mo] || 0) + 1;
     if (typeof d.pain === 'number' && d.pain > 0) { painSum += d.pain; painN++; }
   }
   return { byPhase, total, moods, avgPain: painN ? painSum / painN : null, painDays: painN };
 }
+
+export function cycleLengths(state) {
+  const eps = bleedEpisodes(state.days);
+  const out = [];
+  for (let i = 1; i < eps.length; i++) {
+    const n = diffDays(eps[i - 1].start, eps[i].start);
+    if (n >= 15 && n <= 90) out.push({ start: eps[i - 1].start, length: n });
+  }
+  return { eps, cycles: out, periodMedian: eps.length ? Math.round(median(eps.map((e) => e.length))) : null };
+}
+
+export { avg };

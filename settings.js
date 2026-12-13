@@ -1,15 +1,14 @@
 import * as store from './store.js';
 import { h, sheet, sheetHead, toast, confirmSheet } from './ui.js';
-import { openIcs } from './ics.js';
-import { openEditEvent, RING_LABEL, RING_ICON } from './log.js';
+import { openIcs, reminderPlan } from './ics.js';
+import { openEditEvent, eventLabel, MARK } from './log.js';
 import { fmtDay, fmtTime, todayKey, dayKey } from './dates.js';
-import { upcomingRingEvents } from './engine.js';
+import { METHODS, METHOD_ORDER, cfgOf } from './methods.js';
 
 const rerender = () => import('./app.js').then((m) => m.render());
 
-function item({ ico, t, s, right, onclick }) {
+function item({ t, s, right, onclick }) {
   return h(onclick ? 'button' : 'div', { class: 'item', onclick },
-    ico ? h('span', { class: 'ico' }, ico) : null,
     h('span', { class: 'txt' }, h('div', { class: 't' }, t), s ? h('div', { class: 's' }, s) : null),
     right ?? (onclick ? h('span', { class: 'chev' }, '›') : null));
 }
@@ -24,23 +23,22 @@ function numberInput(value, min, max, onChange, placeholder) {
   return i;
 }
 
+function select(options, value, onChange) {
+  const el = h('select', {}, options.map(([v, l]) => h('option', { value: v, selected: String(value) === String(v) }, l)));
+  el.addEventListener('change', () => onChange(el.value));
+  return el;
+}
+
 export function renderSettings() {
   const st = store.get();
-  const r = st.settings.ring;
-  const isRing = st.settings.method === 'ring';
+  const id = st.settings.method;
+  const m = METHODS[id];
+  const cfg = cfgOf(st);
   const set = (fn, msg) => { store.update(fn); if (msg) toast(msg); };
+  const setCfg = (k, v) => set((s) => { s.settings.methods[id] = { ...(s.settings.methods[id] || {}), [k]: v }; }, 'Salvato');
 
   const timeIn = h('input', { type: 'time', value: st.settings.reminderTime });
-  timeIn.addEventListener('change', () => set((s) => { s.settings.reminderTime = timeIn.value; }, 'Orario salvato'));
-
-  const methodSel = h('select', {}, [['ring', 'Anello'], ['none', 'Nessuno'], ['other', 'Altro ormonale']].map(([v, l]) => h('option', { value: v, selected: st.settings.method === v }, l)));
-  methodSel.addEventListener('change', () => { set((s) => { s.settings.method = methodSel.value; s.methodHistory.push({ method: methodSel.value, from: todayKey() }); }, 'Metodo aggiornato'); rerender(); });
-
-  const modeSel = h('select', {}, h('option', { value: 'standard', selected: r.mode === 'standard' }, '3 sett. + pausa'), h('option', { value: 'continuous', selected: r.mode === 'continuous' }, 'Continuo'));
-  modeSel.addEventListener('change', () => set((s) => { s.settings.ring.mode = modeSel.value; }, 'Schema aggiornato'));
-
-  const themeSel = h('select', {}, [['auto', 'Automatico'], ['light', 'Chiaro'], ['dark', 'Scuro']].map(([v, l]) => h('option', { value: v, selected: st.settings.theme === v }, l)));
-  themeSel.addEventListener('change', () => { set((s) => { s.settings.theme = themeSel.value; }); applyTheme(); });
+  timeIn.addEventListener('change', () => set((s) => { s.settings.reminderTime = timeIn.value; }, 'Salvato'));
 
   const nameIn = h('input', { type: 'text', value: st.profile.name, placeholder: 'Nome', style: { maxWidth: '150px', textAlign: 'right', background: 'var(--surface-2)', border: 0, borderRadius: '10px', padding: '7px 10px' } });
   nameIn.addEventListener('change', () => set((s) => { s.profile.name = nameIn.value.trim(); }, 'Salvato'));
@@ -48,66 +46,80 @@ export function renderSettings() {
   const fertile = h('input', { type: 'checkbox', checked: st.settings.showFertile, style: { width: '22px', height: '22px', accentColor: 'var(--primary)' } });
   fertile.addEventListener('change', () => set((s) => { s.settings.showFertile = fertile.checked; }));
 
+  const methodRows = [];
+  if (m.kind === 'device') {
+    if (id === 'ring') methodRows.push(item({ t: 'Schema', right: select([['standard', '21 + 7 pausa'], ['continuous', 'Continuo']], cfg.mode, (v) => setCfg('mode', v)) }));
+    methodRows.push(
+      item({ t: 'Giorni di utilizzo', right: numberInput(cfg.inDays, 7, 35, (n) => setCfg('inDays', n || m.defaults.inDays)) }),
+      item({ t: 'Giorni di pausa', right: numberInput(cfg.breakDays, 0, 7, (n) => setCfg('breakDays', n ?? 7)) }),
+      item({ t: 'Limite fuori (ore)', right: numberInput(cfg.outLimitHours, 1, 48, (n) => setCfg('outLimitHours', n || m.defaults.outLimitHours)) }));
+  } else if (m.kind === 'pill') {
+    methodRows.push(
+      item({ t: 'Giorni di pillola', right: numberInput(cfg.activeDays, 1, 365, (n) => setCfg('activeDays', n || 21)) }),
+      item({ t: 'Giorni di pausa', right: numberInput(cfg.breakDays, 0, 7, (n) => setCfg('breakDays', n ?? 7)) }),
+      item({ t: 'Ritardo massimo (ore)', right: numberInput(cfg.lateHours, 1, 36, (n) => setCfg('lateHours', n || 12)) }));
+  } else if (m.kind === 'interval') {
+    const long = cfg.everyDays > 180;
+    methodRows.push(long
+      ? item({ t: 'Durata (anni)', right: numberInput(Math.round(cfg.everyDays / 365), 1, 12, (n) => setCfg('everyDays', (n || 5) * 365)) })
+      : item({ t: 'Ogni (settimane)', right: numberInput(Math.round(cfg.everyDays / 7), 1, 26, (n) => setCfg('everyDays', (n || 12) * 7)) }));
+  }
+  if (m.items) methodRows.push(item({ t: `${m.items[0].toUpperCase() + m.items.slice(1)} rimasti`, right: numberInput(st.settings.supply[id], 0, 30, (n) => set((s) => { s.settings.supply[id] = n; })) }));
+  if (m.kind !== 'none') { const n = st.events.filter((e) => e.method === id && e.type !== 'pill').length; methodRows.push(item({ t: 'Storico', s: n === 1 ? '1 evento' : `${n} eventi`, onclick: eventsSheet })); }
+
   return h('div', {},
     h('h1', { class: 'title' }, 'Altro'),
 
-    isRing ? [
-      h('div', { class: 'section-title' }, 'Promemoria anello'),
-      h('div', { class: 'list' },
-        item({ ico: '📅', t: 'Aggiungi al Calendario di iPhone', s: 'Crea gli eventi "togli" e "inserisci" dei prossimi 12 mesi, con avviso all\'ora giusta e 1 ora prima', onclick: () => remindersSheet() }),
-        item({ ico: '⏰', t: 'Orario promemoria', s: 'Usato come orario predefinito', right: timeIn })),
-      h('p', { class: 'muted tiny', style: { margin: '8px 6px 0' } }, 'Gli orari seguono quelli reali di inserimento: se cambi giorno o orario, ricrea i promemoria (prima elimina i vecchi dal Calendario).'),
-
-      h('div', { class: 'section-title' }, 'Anello'),
-      h('div', { class: 'list' },
-        item({ ico: '🔁', t: 'Schema', right: modeSel }),
-        item({ ico: '📆', t: 'Giorni con l\'anello', right: numberInput(r.inDays, 14, 35, (n) => set((s) => { s.settings.ring.inDays = n || 21; })) }),
-        item({ ico: '⏸️', t: 'Giorni di pausa', right: numberInput(r.breakDays, 0, 7, (n) => set((s) => { s.settings.ring.breakDays = n ?? 7; })) }),
-        item({ ico: '⏱️', t: 'Limite fuori (ore)', s: 'Foglietto italiano: 3 ore', right: numberInput(r.outLimitHours, 1, 48, (n) => set((s) => { s.settings.ring.outLimitHours = n || 3; })) }),
-        item({ ico: '📦', t: 'Anelli nella confezione', s: 'Scende a ogni inserimento; avviso quando ne resta 1', right: numberInput(r.ringsLeft, 0, 13, (n) => set((s) => { s.settings.ring.ringsLeft = n; }), '–') }),
-        item({ ico: '🗂️', t: 'Storico eventi anello', s: `${st.ringEvents.length} eventi — modifica o elimina`, onclick: eventsSheet })),
-    ] : null,
-
-    h('div', { class: 'section-title' }, 'Profilo'),
+    h('div', { class: 'section-title' }, 'Metodo'),
     h('div', { class: 'list' },
-      item({ ico: '🙂', t: 'Nome', right: nameIn }),
-      item({ ico: '💊', t: 'Metodo', right: methodSel }),
-      st.settings.method === 'none' ? item({ ico: '✨', t: 'Mostra finestra fertile', s: 'Solo una stima, non è contraccezione', right: fertile }) : null,
-      item({ ico: '🌗', t: 'Tema', right: themeSel })),
+      item({ t: 'Metodo', right: select(METHOD_ORDER.map((k) => [k, METHODS[k].label]), id, (v) => { set((s) => { s.settings.method = v; s.settings.nextOverride = null; s.methodHistory.push({ method: v, from: todayKey() }); }, 'Metodo aggiornato'); rerender(); }) }),
+      methodRows,
+      m.kind === 'none' ? item({ t: 'Finestra fertile', right: fertile }) : null),
 
-    h('div', { class: 'section-title' }, 'Privacy e dati'),
+    h('div', { class: 'section-title' }, 'Promemoria'),
     h('div', { class: 'list' },
-      item({ ico: '🔒', t: st.settings.pinHash ? 'Blocco con codice: attivo' : 'Blocco con codice', s: st.settings.pinHash ? 'Tocca per cambiare o disattivare' : 'Chiede un PIN all\'apertura', onclick: pinSheet }),
-      item({ ico: '💾', t: 'Backup', s: st.lastBackup ? `Ultimo: ${fmtDay(st.lastBackup)}` : 'Mai fatto — consigliato', onclick: exportBackup }),
-      item({ ico: '📥', t: 'Ripristina da backup', onclick: importBackup }),
-      item({ ico: '📊', t: 'Esporta CSV', s: 'Per Excel / Numbers', onclick: exportCsv })),
-    h('p', { class: 'muted tiny', style: { margin: '8px 6px 0', lineHeight: 1.5 } }, 'Ciclica non ha server, account o statistiche d\'uso: i dati sono salvati solo nella memoria di questo iPhone. Se elimini l\'app dalla schermata Home o cancelli i dati di Safari, i dati vanno persi: per questo serve il backup (salvalo in File / iCloud Drive).'),
+      item({ t: 'Aggiungi al Calendario', s: 'Prossimi 12 mesi', onclick: remindersSheet }),
+      item({ t: 'Orario', right: timeIn })),
+
+    h('div', { class: 'section-title' }, 'Generale'),
+    h('div', { class: 'list' },
+      item({ t: 'Nome', right: nameIn }),
+      item({ t: 'Tema', right: select([['auto', 'Automatico'], ['light', 'Chiaro'], ['dark', 'Scuro']], st.settings.theme, (v) => { set((s) => { s.settings.theme = v; }); applyTheme(); }) })),
+
+    h('div', { class: 'section-title' }, 'Dati'),
+    h('div', { class: 'list' },
+      item({ t: st.settings.pinHash ? 'Codice di blocco: attivo' : 'Codice di blocco', onclick: pinSheet }),
+      item({ t: 'Backup', s: st.lastBackup ? `Ultimo ${fmtDay(st.lastBackup)}` : 'Mai fatto', onclick: exportBackup }),
+      item({ t: 'Ripristina backup', onclick: importBackup }),
+      item({ t: 'Esporta CSV', onclick: exportCsv })),
+    h('p', { class: 'muted tiny', style: { margin: '8px 6px 0' } }, 'I dati sono solo su questo iPhone.'),
 
     h('div', { class: 'section-title' }, 'Info'),
     h('div', { class: 'list' },
-      item({ ico: '📲', t: 'Come installarla sulla Home', onclick: installSheet }),
-      item({ ico: '🗑️', t: 'Cancella tutti i dati', onclick: async () => {
-        if (await confirmSheet({ title: 'Cancellare tutto?', text: 'Tutti i dati registrati verranno eliminati da questo telefono. Non si può annullare: fai prima un backup se ti serve.', ok: 'Cancella tutto', danger: true })) {
+      item({ t: 'Installa sulla Home', onclick: installSheet }),
+      item({ t: 'Cancella tutti i dati', onclick: async () => {
+        if (await confirmSheet({ title: 'Cancellare tutto?', text: 'Non si può annullare.', ok: 'Cancella tutto', danger: true })) {
           store.resetAll(); toast('Dati cancellati'); rerender();
         }
       } })),
-    h('p', { class: 'muted tiny', style: { textAlign: 'center', margin: '22px 0 0' } }, 'Ciclica 1.0 · non sostituisce il parere medico'),
+    h('p', { class: 'muted tiny', style: { textAlign: 'center', margin: '22px 0 0' } }, 'Ciclica 2.0 · non sostituisce il parere medico'),
   );
 }
 
 // ---------------- Promemoria ----------------
 function remindersSheet() {
   const st = store.get();
-  const next = upcomingRingEvents(st, 4);
+  const plan = reminderPlan(st, { months: 12 });
+  const events = plan.filter((p) => p.kind !== 'daily');
   sheet((s) => h('div', { class: 'stack' },
-    sheetHead('Promemoria nel Calendario', s.close),
-    next.length ? h('div', { class: 'list' }, next.map((e) => h('div', { class: 'item' },
-      h('span', { class: 'ico' }, e.type === 'remove' ? '⭕️' : '💍'),
-      h('span', { class: 'txt' }, h('div', { class: 't' }, e.type === 'remove' ? 'Togli l\'anello' : e.type === 'insert' ? 'Inserisci anello nuovo' : 'Cambia anello'), h('div', { class: 's' }, `${fmtDay(e.at)} alle ${fmtTime(e.at)}`))))) :
-      h('div', { class: 'alert' }, 'Registra prima un inserimento o una rimozione dell\'anello.'),
-    h('p', { class: 'muted small' }, 'Tocca il pulsante: iPhone aprirà il file con tutti gli eventi. Scegli "Aggiungi tutti" e il calendario. Riceverai la notifica all\'ora esatta e 1 ora prima.'),
-    h('p', { class: 'muted tiny' }, 'Se dall\'icona sulla Home non si apre nulla, apri lo stesso indirizzo in Safari e ripeti da lì.'),
-    h('button', { class: 'btn', disabled: !next.length, onclick: async () => { s.close(); try { await openIcs(st, { count: 26, early: 60 }); } catch (e) { toast('Impossibile creare il file'); } } }, 'Crea promemoria (12 mesi)'),
+    sheetHead('Promemoria', s.close),
+    plan.length ? h('div', { class: 'list' },
+      plan.some((p) => p.kind === 'daily') ? item({ t: 'Prendi la pillola', s: `Ogni giorno alle ${st.settings.reminderTime}` }) : null,
+      events.slice(0, 4).map((p) => item({ t: p.title, s: p.kind === 'period' ? `Da ${fmtDay(p.at)}` : `${fmtDay(p.at)}, ${fmtTime(p.at)}` })),
+      events.length > 4 ? item({ t: `e altri ${events.length - 4}` }) : null)
+      : h('div', { class: 'alert' }, 'Registra prima un evento del metodo.'),
+    h('p', { class: 'muted small' }, 'iPhone aprirà gli eventi: scegli "Aggiungi tutti". Se hai già aggiunto promemoria vecchi, eliminali dal Calendario.'),
+    h('button', { class: 'btn', disabled: !plan.length, onclick: async () => { s.close(); try { await openIcs(st, { months: 12 }); } catch (e) { toast('Impossibile creare il file'); } } }, 'Aggiungi al Calendario'),
   ));
 }
 
@@ -116,15 +128,15 @@ function eventsSheet() {
   sheet((s) => {
     const listBox = h('div');
     const draw = () => {
-      const evs = [...store.get().ringEvents].reverse();
+      const st = store.get();
+      const evs = st.events.filter((e) => e.method === st.settings.method && e.type !== 'pill').reverse();
       listBox.replaceChildren(evs.length ? h('div', { class: 'list' }, evs.map((e) => h('button', { class: 'item', onclick: () => openEditEvent(e, () => { draw(); rerender(); }) },
-        h('span', { class: 'ico' }, RING_ICON[e.type]),
-        h('span', { class: 'txt' }, h('div', { class: 't' }, RING_LABEL[e.type]), h('div', { class: 's' }, `${fmtDay(e.at, { year: true })} alle ${fmtTime(e.at)}`)),
+        h('i', { class: 'mk ' + (MARK[e.type] || '') }),
+        h('span', { class: 'txt' }, h('div', { class: 't' }, eventLabel(e)), h('div', { class: 's' }, `${fmtDay(e.at, { year: true })}, ${fmtTime(e.at)}`)),
         h('span', { class: 'chev' }, '›')))) : h('p', { class: 'muted' }, 'Nessun evento.'));
     };
     draw();
-    return h('div', {}, sheetHead('Storico anello', s.close),
-      h('p', { class: 'muted small', style: { marginBottom: '12px' } }, 'Per aggiungere eventi passati, apri il giorno dal Calendario.'), listBox);
+    return h('div', {}, sheetHead('Storico', s.close), listBox);
   });
 }
 
@@ -164,11 +176,11 @@ function importBackup() {
 function exportCsv() {
   const st = store.get();
   const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const rows = [['data', 'sanguinamento', 'sintomi', 'umore', 'dolore', 'antidolorifici', 'rapporti', 'note', 'eventi_anello']];
+  const rows = [['data', 'sanguinamento', 'sintomi', 'umore', 'dolore', 'antidolorifici', 'rapporti', 'note', 'eventi_metodo']];
   const evByDay = {};
-  for (const e of st.ringEvents) {
+  for (const e of st.events) {
     const key = dayKey(e.at);
-    (evByDay[key] = evByDay[key] || []).push(`${RING_LABEL[e.type]} ${fmtTime(e.at)}`);
+    (evByDay[key] = evByDay[key] || []).push(`${eventLabel(e)} ${fmtTime(e.at)}`);
   }
   const keys = [...new Set([...Object.keys(st.days), ...Object.keys(evByDay)])].sort();
   for (const k of keys) {

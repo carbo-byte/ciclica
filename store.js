@@ -1,7 +1,7 @@
 // Archivio locale: tutti i dati restano sul telefono (localStorage).
 const KEY = 'ciclica.v1';
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 export function defaultState() {
   return {
@@ -9,26 +9,19 @@ export function defaultState() {
     setupDone: false,
     profile: { name: '' },
     settings: {
-      method: 'ring', // ring | none | other
-      ring: {
-        mode: 'standard', // standard (21+7) | continuous (anello nuovo subito, senza pausa)
-        inDays: 21,
-        breakDays: 7,
-        outLimitHours: 3,
-        maxDays: 28, // il foglietto indica protezione fino a 4 settimane
-        ringsLeft: null, // anelli rimasti nella confezione (opzionale)
-        refillAt: 1,
-      },
+      method: 'ring', // vedi methods.js
+      methods: {}, // impostazioni per metodo (sovrascrivono i default)
+      supply: {}, // scorte per metodo: anelli, cerotti, blister rimasti
+      nextOverride: null, // {afterId, at}: data spostata a mano per il prossimo evento
       reminderTime: '20:00',
       typicalCycle: 28,
-      typicalPeriod: 5,
       showFertile: true,
       theme: 'auto',
       pinHash: null,
     },
-    ringEvents: [], // {id, type: insert|remove|out|back, at: ISO, note?}
-    days: {}, // 'YYYY-MM-DD' -> {flow, symptoms:[], moods:[], pain, meds:[], sex, note, discharge}
-    methodHistory: [], // {method, from: 'YYYY-MM-DD'}
+    events: [], // {id, method, type, at}
+    days: {}, // 'YYYY-MM-DD' -> {flow, symptoms:[], moods:[], pain, meds:[], sex, note}
+    methodHistory: [],
     customSymptoms: [],
     lastBackup: null,
   };
@@ -38,15 +31,27 @@ let state = null;
 const listeners = new Set();
 
 function merge(base, data) {
-  // fusione superficiale + settings/ring per tollerare versioni vecchie
   const s = { ...base, ...data };
-  s.settings = { ...base.settings, ...(data.settings || {}) };
-  s.settings.ring = { ...base.settings.ring, ...((data.settings || {}).ring || {}) };
+  const ds = data.settings || {};
+  s.settings = { ...base.settings, ...ds, methods: { ...(ds.methods || {}) }, supply: { ...(ds.supply || {}) } };
   s.profile = { ...base.profile, ...(data.profile || {}) };
   s.days = data.days || {};
-  s.ringEvents = Array.isArray(data.ringEvents) ? data.ringEvents : [];
+  s.events = Array.isArray(data.events) ? data.events : [];
   s.methodHistory = Array.isArray(data.methodHistory) ? data.methodHistory : [];
   s.customSymptoms = Array.isArray(data.customSymptoms) ? data.customSymptoms : [];
+  // migrazione dalla versione 1 (solo anello)
+  if (Array.isArray(data.ringEvents)) {
+    for (const e of data.ringEvents) s.events.push({ ...e, method: 'ring' });
+    delete s.ringEvents;
+  }
+  if (ds.ring) {
+    const r = ds.ring;
+    s.settings.methods.ring = { mode: r.mode, inDays: r.inDays, breakDays: r.breakDays, outLimitHours: r.outLimitHours };
+    if (typeof r.ringsLeft === 'number') s.settings.supply.ring = r.ringsLeft;
+    delete s.settings.ring;
+  }
+  delete s.settings.typicalPeriod;
+  s.version = SCHEMA_VERSION;
   return s;
 }
 
@@ -83,22 +88,27 @@ export function subscribe(fn) {
 }
 
 function sortEvents() {
-  state.ringEvents.sort((a, b) => new Date(a.at) - new Date(b.at));
+  state.events.sort((a, b) => new Date(a.at) - new Date(b.at));
 }
 
 export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 
-export function addRingEvent(type, at, note) {
-  update((s) => s.ringEvents.push({ id: uid(), type, at: new Date(at).toISOString(), ...(note ? { note } : {}) }));
-}
-
-export function removeRingEvent(id) {
-  update((s) => { s.ringEvents = s.ringEvents.filter((e) => e.id !== id); });
-}
-
-export function editRingEvent(id, at) {
+export function addEvent(type, at, method = get().settings.method) {
+  const e = { id: uid(), method, type, at: new Date(at).toISOString() };
   update((s) => {
-    const e = s.ringEvents.find((x) => x.id === id);
+    s.events.push(e);
+    s.settings.nextOverride = null;
+  });
+  return e;
+}
+
+export function removeEvent(id) {
+  update((s) => { s.events = s.events.filter((e) => e.id !== id); });
+}
+
+export function editEvent(id, at) {
+  update((s) => {
+    const e = s.events.find((x) => x.id === id);
     if (e) e.at = new Date(at).toISOString();
   });
 }
@@ -126,7 +136,7 @@ export function exportJSON() {
 
 export function importJSON(text) {
   const data = JSON.parse(text);
-  if (!data || typeof data !== 'object' || (!data.days && !data.ringEvents)) {
+  if (!data || typeof data !== 'object' || (!data.days && !data.events && !data.ringEvents)) {
     throw new Error('Il file non sembra un backup di Ciclica.');
   }
   delete data.app; delete data.exportedAt;
