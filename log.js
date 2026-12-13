@@ -85,6 +85,7 @@ export function openDay(key = todayKey(), { onSaved } = {}) {
       'aria-pressed': String((d.pain || 0) === i),
       onclick: (e) => { haptic(); d.pain = i; radio(painBox, e.currentTarget); },
     }, i)));
+    painBox.setAttribute('aria-label', 'Dolore da 0 a 10');
 
     const symBox = iconGrid(symptomList, d.symptoms, { kind: 'symptom', iconOf: (x) => SYMPTOM_ICON[x] || 'bolt' });
     symBox.append(h('button', { class: 'sym', onclick: () => {
@@ -96,7 +97,7 @@ export function openDay(key = todayKey(), { onSaved } = {}) {
       store.setDay(key, { ...d });
     } }, icon('plus'), 'Altro'));
 
-    const note = h('textarea', { rows: 3, placeholder: 'Scrivi qualcosa…' });
+    const note = h('textarea', { rows: 3, placeholder: 'Scrivi qualcosa…', 'aria-label': 'Note' });
     note.value = d.note || '';
 
     const save = () => {
@@ -113,15 +114,15 @@ export function openDay(key = todayKey(), { onSaved } = {}) {
     const sub = (ic, t, color) => h('div', { class: 'sub', style: color ? { color } : null }, icon(ic), t);
     return h('div', {},
       sheetHead(isToday ? 'Oggi' : fmtDay(key), s.close),
-      sub('drop', 'Ciclo', 'var(--period)'), flowBox,
-      sub('smile', 'Umore', '#B9681B'), iconGrid(MOODS, d.moods, { kind: 'mood', iconOf: (x) => MOOD_ICON[x] }),
-      sub('bolt', 'Sintomi', 'var(--fertile)'), symBox,
-      sub('heart', 'Rapporti', 'var(--brand)'), iconGrid(SEX_OPTS, sexSel, { kind: 'sexo', multi: false, iconOf: (x) => (x === 'protected' ? 'shield' : 'heart') }),
+      sub('drop', 'Ciclo', 'var(--period-ink)'), flowBox,
+      sub('smile', 'Umore', 'var(--warn-ink)'), iconGrid(MOODS, d.moods, { kind: 'mood', iconOf: (x) => MOOD_ICON[x] }),
+      sub('heart', 'Rapporti', 'var(--brand-ink)'), iconGrid(SEX_OPTS, sexSel, { kind: 'sexo', multi: false, iconOf: (x) => (x === 'protected' ? 'shield' : 'heart') }),
+      sub('bolt', 'Sintomi', 'var(--fertile-ink)'), symBox,
       sub('gauge', 'Dolore'), painBox,
-      sub('med', 'Farmaci', 'var(--method)'), iconGrid(MEDS, d.meds, { kind: 'medi', iconOf: () => 'med' }),
+      sub('med', 'Farmaci', 'var(--method-ink)'), iconGrid(MEDS, d.meds, { kind: 'medi', iconOf: () => 'med' }),
       sub('note', 'Note'), note,
-      h('div', { style: { height: '18px' } }),
-      h('button', { class: 'btn', onclick: save }, icon('check'), 'Salva'),
+      // Salva sempre raggiungibile, anche a metà del foglio
+      h('div', { class: 'sheet-foot' }, h('button', { class: 'btn', onclick: save }, icon('check'), 'Salva')),
     );
   });
 }

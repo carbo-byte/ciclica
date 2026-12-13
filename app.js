@@ -53,7 +53,7 @@ function weekStrip(st, preds) {
     const cls = ['light', 'medium', 'heavy'].includes(log.flow) ? 'num bleed' : log.flow === 'spotting' ? 'num spot' : p.bleed && k >= todayKey() ? `num pred ${p.bleed}` : p.ovulation ? 'num ovu' : p.fertile ? 'num fertile' : '';
     const evs = st.events.filter((e) => e.method === st.settings.method && dayKey(e.at) === k && e.type !== 'pill');
     const pl = (p.planned || []).length;
-    return h('button', { class: 'wd' + (k === todayKey() ? ' today' : ''), onclick: () => openCal(k) },
+    return h('button', { class: 'wd' + (k === todayKey() ? ' today' : ''), onclick: () => openCal(k), 'aria-label': cap(fmtDay(k)) + (k === todayKey() ? ', oggi' : ''), 'aria-current': k === todayKey() ? 'date' : null },
       h('span', { class: 'l' }, k === todayKey() ? 'Oggi' : WD_SHORT[i]),
       h('span', { class: 'n ' + cls }, d.getDate()),
       h('span', { class: 'pip' }, evs.length ? h('i', { class: 'mk ' + (evs[0].planned && new Date(evs[0].at) > new Date() ? 'planned' : 'method') }) : pl ? h('i', { class: 'mk planned', style: { opacity: '.5' } }) : null));
@@ -156,9 +156,11 @@ function heroCard(st, preds) {
     legend.length ? h('div', { class: 'ring-legend' }, legend) : null,
     todayLog(st),
     bleedingToday(st) ? null : h('div', { class: 'hero-actions' },
-      h('button', { class: 'btn period', onclick: quickPeriod }, icon('dropFill'), nb.kind === 'ongoing' ? 'Ciclo anche oggi' : 'Segna il ciclo oggi')));
+      // pulsante pieno solo quando il ciclo è in corso o atteso a giorni, altrimenti tenue
+      h('button', { class: 'btn ' + (periodNear(nb) ? 'period' : 'period-soft'), onclick: quickPeriod }, icon('dropFill'), nb.kind === 'ongoing' ? 'Ciclo anche oggi' : 'Segna il ciclo oggi')));
 }
 
+const periodNear = (nb) => nb.kind === 'ongoing' || nb.kind === 'late' || (nb.kind === 'range' && diffDays(todayKey(), nb.earliest) <= 2);
 const bleedingToday = (st) => ['spotting', 'light', 'medium', 'heavy'].includes((st.days[todayKey()] || {}).flow);
 
 // Un tocco: segna il ciclo di oggi (flusso medio, modificabile)
@@ -180,7 +182,7 @@ function todayLog(st) {
   if (d.sex) chips.push(T('sex-t', d.sex === 'protected' ? 'shield' : 'heart', 'Rapporto'));
   const open = () => openDay(todayKey(), { onSaved: render });
   if (!chips.length) return h('button', { class: 'link small', style: { marginTop: '12px' }, onclick: open }, icon('smile', 'sm'), 'Come ti senti oggi?');
-  return h('button', { class: 'today-log', onclick: open }, chips.slice(0, 5), chips.length > 5 ? T('', 'plus', String(chips.length - 5)) : null, h('span', { class: 'tag' }, icon('edit')));
+  return h('button', { class: 'today-log', onclick: open, 'aria-label': `Diario di oggi: ${chips.map((c) => c.textContent).join(', ')}. Modifica` }, chips.slice(0, 5), chips.length > 5 ? T('', 'plus', String(chips.length - 5)) : null, h('span', { class: 'tag' }, icon('edit')));
 }
 
 // ---------------------------------------------------------------- prossima azione del metodo
@@ -188,7 +190,7 @@ function actionCard({ st, ic, tone = 'method', eyebrow, title, when, ev, buttons
   const bell = ev && ev.at > new Date()
     ? (ev.reminded
       ? h('span', { class: 'tag method' }, icon('bellOn'), 'Avviso')
-      : h('button', { class: 'tag', style: { background: 'var(--brand-soft)', color: 'var(--brand)' }, onclick: () => remindEvent(ev, render) }, icon('bell'), 'Avvisami'))
+      : h('button', { class: 'tag brand', onclick: () => remindEvent(ev, render) }, icon('bell'), 'Avvisami'))
     : null;
   return h('div', { class: 'card' },
     h('div', { class: 'row', style: { alignItems: 'flex-start' } },
@@ -212,7 +214,6 @@ function methodCards(st) {
   const id = st.settings.method;
   const m = METHODS[id];
   const out = [];
-  const planBtn = (type, at, label = 'Sposta') => h('button', { class: 'btn ghost small', style: { width: '100%' }, onclick: () => openEvent(at ? { key: dayKey(at), type, at, onDone: render, ...(at.id ? {} : {}) } : { onDone: render }) }, icon('calendar', 'sm'), label);
   const editPlanned = (ev, label = 'Sposta') => h('button', { class: 'btn ghost small', style: { width: '100%' }, onclick: () => (ev.planned ? openEvent({ event: st.events.find((e) => e.id === ev.id), onDone: render }) : openEvent({ key: dayKey(ev.at), type: ev.type, at: ev.at, onDone: render })) }, icon('calendar', 'sm'), label);
   const doneBtn = (type, label) => h('button', { class: 'btn method small', style: { width: '100%' }, onclick: () => logNow(type, render) }, icon('check', 'sm'), label);
 
@@ -298,26 +299,12 @@ function upcomingList(st) {
     h('div', { class: 'list' }, items.map((it) => h('button', { class: 'item', onclick: () => openCal(dayKey(it.at)) },
       h('span', { class: 'badge sm ' + it.tone + (it.planned ? ' planned' : '') }, icon(it.ic, 'sm')),
       h('span', { class: 'txt' }, h('div', { class: 't' }, it.title), h('div', { class: 's' }, it.sub)),
-      it.reminded ? h('span', { style: { color: 'var(--brand)' } }, icon('bellOn', 'sm')) : null,
+      it.reminded ? h('span', { style: { color: 'var(--brand-ink)' }, 'aria-label': 'Avviso attivo' }, icon('bellOn', 'sm')) : null,
       h('span', { class: 'muted small' }, relDays(it.at))))),
   ];
 }
 
 // ---------------------------------------------------------------- oggi
-function todayTiles(st) {
-  const d = st.days[todayKey()];
-  const bits = [];
-  if (d) {
-    if (d.flow && d.flow !== 'none') bits.push(FLOW_LABEL[d.flow]);
-    if (d.symptoms?.length) bits.push(...d.symptoms);
-    if (d.moods?.length) bits.push(...d.moods);
-  }
-  return h('button', { class: 'card row', style: { width: '100%', textAlign: 'left', marginTop: '12px' }, onclick: () => openDay(todayKey(), { onSaved: render }) },
-    h('span', { class: 'badge brand' }, icon('note')),
-    h('div', { style: { flex: 1, minWidth: 0 } }, h('h3', {}, 'Come stai oggi?'), h('p', { class: 'muted small', style: { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, bits.length ? bits.join(', ') : 'Sintomi, umore, note')),
-    h('span', { class: 'icon-btn', style: { width: '34px', height: '34px', boxShadow: 'none', background: 'var(--brand-soft)', color: 'var(--brand)' } }, icon(d ? 'edit' : 'plus', 'sm')));
-}
-
 function tips(st) {
   const out = [];
   const m = METHODS[st.settings.method];
@@ -379,7 +366,7 @@ function onboarding() {
     h('span', {}, h('div', { class: 't' }, t), sub ? h('div', { class: 's' }, sub) : null));
   const nav = (next, back) => [h('div', { class: 'spacer' }), h('button', { class: 'btn', onclick: next }, 'Continua'), back ? h('button', { class: 'btn ghost', onclick: back }, 'Indietro') : null];
   const dt = (label, key) => {
-    const i = h('input', { type: 'datetime-local', class: 'field', value: toLocalInput(draft[key]), max: toLocalInput(new Date()) });
+    const i = h('input', { type: 'datetime-local', class: 'field', value: toLocalInput(draft[key]), max: toLocalInput(new Date()), 'aria-label': label });
     i.addEventListener('change', () => { draft[key] = new Date(i.value); });
     return h('div', {}, h('label', { class: 'lbl' }, label), i);
   };
@@ -388,7 +375,7 @@ function onboarding() {
     const m = METHODS[draft.method];
     let content;
     if (step === 0) {
-      const name = h('input', { class: 'field', placeholder: 'Il tuo nome (facoltativo)', value: draft.name, autocomplete: 'given-name' });
+      const name = h('input', { class: 'field', placeholder: 'Il tuo nome (facoltativo)', value: draft.name, autocomplete: 'given-name', 'aria-label': 'Il tuo nome (facoltativo)' });
       name.addEventListener('input', () => { draft.name = name.value.trim(); });
       content = [
         h('img', { src: 'icon-192.png', class: 'logo', alt: '' }),
@@ -404,7 +391,7 @@ function onboarding() {
         h('div', { class: 'stack', style: { gap: '8px' } }, METHOD_ORDER.map((id) => choice(draft.method, id, METHODS[id].label, METHODS[id].hint, (v) => { draft.method = v; }, METHOD_ICON[id]))),
         ...nav(() => { step = 2; draw(); }, () => { step = 0; draw(); })];
     } else if (step === 2) {
-      const time = h('input', { type: 'time', class: 'field', value: draft.reminderTime });
+      const time = h('input', { type: 'time', class: 'field', value: draft.reminderTime, 'aria-label': 'Orario dei promemoria' });
       time.addEventListener('change', () => { draft.reminderTime = time.value; });
       const timeField = h('div', {}, h('label', { class: 'lbl' }, 'Orario dei promemoria'), time);
       if (m.kind === 'device') {
@@ -426,9 +413,9 @@ function onboarding() {
       } else if (m.kind === 'interval') {
         content = [steps(), h('h1', {}, m.label), dt(m.ev.dose, 'at'), timeField];
       } else {
-        const lp = h('input', { type: 'date', class: 'field', value: draft.lastPeriod, max: todayKey() });
+        const lp = h('input', { type: 'date', class: 'field', value: draft.lastPeriod, max: todayKey(), 'aria-label': 'Inizio dell\'ultimo ciclo' });
         lp.addEventListener('change', () => { draft.lastPeriod = lp.value; });
-        const cyc = h('input', { type: 'number', class: 'field', value: draft.cycle, min: 18, max: 60, inputmode: 'numeric' });
+        const cyc = h('input', { type: 'number', class: 'field', value: draft.cycle, min: 18, max: 60, inputmode: 'numeric', 'aria-label': 'Durata tipica del ciclo in giorni' });
         cyc.addEventListener('change', () => { draft.cycle = Math.min(60, Math.max(18, Number(cyc.value) || 28)); });
         content = [steps(), h('h1', {}, 'Il tuo ciclo'),
           h('div', {}, h('label', { class: 'lbl' }, 'Inizio dell\'ultimo ciclo'), lp),
@@ -436,7 +423,7 @@ function onboarding() {
       }
       if (m.kind !== 'none' && METHODS[draft.method].kind !== 'none') {
         // per tutti i metodi: ultimo ciclo facoltativo, migliora la previsione
-        const lp = h('input', { type: 'date', class: 'field', value: draft.lastPeriod, max: todayKey() });
+        const lp = h('input', { type: 'date', class: 'field', value: draft.lastPeriod, max: todayKey(), 'aria-label': 'Inizio dell\'ultimo ciclo (facoltativo)' });
         lp.addEventListener('change', () => { draft.lastPeriod = lp.value; });
         content.push(h('div', {}, h('label', { class: 'lbl' }, 'Inizio dell\'ultimo ciclo (facoltativo)'), lp));
       }

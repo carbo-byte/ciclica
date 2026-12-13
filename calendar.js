@@ -96,7 +96,12 @@ export function renderCalendar() {
         if (!inSet.has(nextK) || d.getDay() === 0) cls.push('last');
         if (plannedIn.has(k)) cls.push('planned');
       }
-      cells.push(h('button', { class: cls.join(' '), onclick: () => { selected = k; draw(); }, 'aria-label': k },
+      const said = [cap(fmtDay(k))];
+      if (BLEED.includes(log.flow)) said.push('ciclo'); else if (log.flow === 'spotting') said.push('spotting'); else if (p.bleed && k >= today) said.push('ciclo previsto');
+      if (evs.length) said.push(evs.map((e) => eventLabel(e).toLowerCase()).join(', '));
+      if (log.sex) said.push('rapporto');
+      if (log.moods?.length || log.symptoms?.length) said.push('diario');
+      cells.push(h('button', { class: cls.join(' '), onclick: () => { selected = k; draw(); }, 'aria-label': said.join(', '), 'aria-pressed': String(k === selected), 'aria-current': k === today ? 'date' : null },
         h('span', { class: numCls.filter(Boolean).join(' ') }, d.getDate()),
         h('span', { class: 'cal-marks' }, marks),
         h('span', { class: 'cal-ic' }, ics.slice(0, 3))));
@@ -150,8 +155,8 @@ function dayPanel(s, key, { preds, upcoming, cycles, onChange }) {
   if (BLEED.includes(log.flow)) tags.push(h('span', { class: 'tag period' }, icon('dropFill'), 'Ciclo'));
   else if (log.flow === 'spotting') tags.push(h('span', { class: 'tag period' }, icon('drop'), 'Spotting'));
   else if (p.bleed && key >= today) tags.push(h('span', { class: 'tag period' }, icon('drop'), p.bleed === 'likely' ? 'Ciclo probabile' : 'Ciclo possibile'));
-  if (p.ovulation) tags.push(h('span', { class: 'tag', style: { background: 'var(--fertile-soft)', color: 'var(--fertile)' } }, 'Ovulazione stimata'));
-  else if (p.fertile) tags.push(h('span', { class: 'tag', style: { background: 'var(--fertile-soft)', color: 'var(--fertile)' } }, 'Finestra fertile'));
+  if (p.ovulation) tags.push(h('span', { class: 'tag fertile' }, 'Ovulazione stimata'));
+  else if (p.fertile) tags.push(h('span', { class: 'tag fertile' }, 'Finestra fertile'));
   if (m.kind === 'device') {
     const ph = devicePhaseOn(cycles, key);
     if (ph && key <= today) tags.push(h('span', { class: 'tag method' }, icon(m.item === 'anello' ? 'ring' : 'patch'), ph.phase === 'in' ? `Settimana ${ph.week}` : `Pausa, giorno ${ph.day}`));
@@ -199,7 +204,7 @@ function dayPanel(s, key, { preds, upcoming, cycles, onChange }) {
   if (log.sex) bits.push(T('sex-t', log.sex === 'protected' ? 'shield' : 'heart', log.sex === 'protected' ? 'Rapporto protetto' : 'Rapporto non protetto'));
   for (const x of log.meds || []) bits.push(T('med-t', 'med', x));
 
-  const label = key === today ? 'Oggi' : fmtDay(key);
+  const label = key === today ? 'Oggi' : cap(fmtDay(key));
   return h('div', { class: 'card daypanel' },
     h('div', { class: 'head' }, h('h2', {}, label), isFuture ? h('span', { class: 'tag' }, diffDays(today, key) === 1 ? 'domani' : `tra ${diffDays(today, key)} giorni`) : null),
     tags.length ? h('div', { class: 'loglines', style: { marginBottom: '10px' } }, tags) : null,
@@ -209,7 +214,7 @@ function dayPanel(s, key, { preds, upcoming, cycles, onChange }) {
       h('div', { class: 'loglines' }, bits),
       log.note ? h('p', { class: 'muted small', style: { marginTop: '8px' } }, log.note) : null) : null,
     h('div', { class: 'actions' + (m.kind === 'none' || isFuture ? ' one' : '') },
-      m.kind !== 'none' ? h('button', { class: 'btn method', onclick: () => openEvent({ key, onDone: onChange }) }, icon(isFuture ? 'calendar' : 'plus'), isFuture ? 'Pianifica evento' : (m.item ? cap(m.item) : m.kind === 'pill' ? 'Pillola' : 'Evento')) : null,
+      m.kind !== 'none' ? h('button', { class: 'btn method', onclick: () => openEvent({ key, onDone: onChange }) }, icon(isFuture ? 'calendar' : 'plus'), isFuture ? 'Pianifica evento' : 'Registra') : null,
       !isFuture ? h('button', { class: 'btn secondary', onclick: () => openDay(key, { onSaved: onChange }) }, icon('drop'), 'Diario') : null),
   );
 }

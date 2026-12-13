@@ -106,7 +106,8 @@ export function deviceStatus(state, now = new Date()) {
   if (!c) return { kind: 'empty', cycles, cfg, next: pending[0] || null };
   const next = takePlanned(deviceNext(state, c, cfg), pending);
   if (!c.removedAt) {
-    const day = Math.floor((now - c.insertedAt) / DAY_MS) + 1;
+    // giorni di calendario, come nel Calendario e nell'anello del ciclo
+    const day = diffDays(c.insertedAt, now) + 1;
     const week = Math.min(Math.ceil(day / 7), 4);
     const base = { cycles, cycle: c, cfg, next, day, week, inserted: c.insertedAt };
     const open = c.outs.find((o) => !o.back);
@@ -120,7 +121,7 @@ export function deviceStatus(state, now = new Date()) {
     else if (next.at - now < DAY_MS) urgency = 'soon';
     return { ...base, kind: 'in', urgency };
   }
-  const day = Math.floor((now - c.removedAt) / DAY_MS) + 1;
+  const day = diffDays(c.removedAt, now) + 1;
   let urgency = 'ok';
   if (now > next.at) urgency = 'late';
   else if (next.at - now < DAY_MS) urgency = 'soon';

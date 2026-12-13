@@ -44,25 +44,41 @@ export function toast(msg, ic = null, ms = 2400) {
 export function sheet(build, { onClose } = {}) {
   const root = document.getElementById('sheet-root');
   const backdrop = h('div', { class: 'sheet-backdrop' });
-  const panel = h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true' }, h('div', { class: 'grabber' }));
+  const panel = h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true', tabindex: '-1' }, h('div', { class: 'grabber', 'aria-hidden': 'true' }));
+  const opener = document.activeElement;
   let closed = false;
+  const onKey = (e) => {
+    if (e.key === 'Escape' && root.lastElementChild === panel) { e.preventDefault(); api.close(); }
+    if (e.key === 'Tab') trapFocus(e, panel);
+  };
   const api = {
     el: panel,
     close() {
       if (closed) return;
       closed = true;
+      document.removeEventListener('keydown', onKey);
+      watch.disconnect();
       panel.classList.remove('open');
       backdrop.classList.remove('open');
-      setTimeout(() => { backdrop.remove(); panel.remove(); document.body.style.overflow = ''; }, 260);
+      setTimeout(() => {
+        backdrop.remove(); panel.remove();
+        if (!root.children.length) document.body.style.overflow = '';
+        if (opener && opener.isConnected && typeof opener.focus === 'function') opener.focus({ preventScroll: true });
+      }, 280);
       onClose && onClose();
     },
   };
   backdrop.addEventListener('click', api.close);
   const content = build(api);
   append(panel, [content]);
+  // il titolo del foglio dà il nome al dialogo (anche quando il contenuto viene ridisegnato)
+  const name = () => { const t = panel.querySelector('h2'); if (t) panel.setAttribute('aria-label', t.textContent); };
+  const watch = new MutationObserver(name);
+  name(); watch.observe(panel, { childList: true, subtree: true });
   root.append(backdrop, panel);
   document.body.style.overflow = 'hidden';
-  requestAnimationFrame(() => requestAnimationFrame(() => { panel.classList.add('open'); backdrop.classList.add('open'); }));
+  document.addEventListener('keydown', onKey);
+  requestAnimationFrame(() => requestAnimationFrame(() => { panel.classList.add('open'); backdrop.classList.add('open'); panel.focus({ preventScroll: true }); }));
 
   // trascina giù per chiudere
   let startY = null; let dy = 0;
@@ -79,6 +95,14 @@ export function sheet(build, { onClose } = {}) {
     startY = null;
   });
   return api;
+}
+
+function trapFocus(e, box) {
+  const f = [...box.querySelectorAll('button, input, select, textarea, [href], [tabindex]:not([tabindex="-1"])')].filter((x) => !x.disabled && x.offsetParent !== null);
+  if (!f.length) return;
+  const first = f[0]; const last = f[f.length - 1];
+  if (e.shiftKey && (document.activeElement === first || document.activeElement === box)) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
 }
 
 export function sheetHead(title, close, extra) {
@@ -99,4 +123,4 @@ export function confirmSheet({ title, text, ok = 'Conferma', danger = false }) {
   });
 }
 
-export const haptic = () => { try { navigator.vibrate && navigator.vibrate(8); } catch (_) { /* iOS non supporta */ } };
+export const haptic = () => { try { if (navigator.vibrate && navigator.userActivation?.hasBeenActive !== false) navigator.vibrate(8); } catch (_) { /* iOS non supporta */ } };

@@ -9,8 +9,10 @@ import { icon, METHOD_ICON } from './icons.js';
 
 const rerender = () => import('./app.js').then((m) => m.render());
 
-function item({ t, s, right, onclick, ic, tone = '' }) {
-  return h(onclick ? 'button' : 'div', { class: 'item', onclick },
+function item({ t, s, right, onclick, ic, tone = '', sub = false }) {
+  // i campi a destra prendono il nome dall'etichetta della riga
+  if (right && /^(INPUT|SELECT)$/.test(right.tagName) && !right.getAttribute('aria-label')) right.setAttribute('aria-label', t);
+  return h(onclick ? 'button' : 'div', { class: 'item' + (sub ? ' sub' : ''), onclick },
     ic ? h('span', { class: 'badge sm ' + tone }, icon(ic, 'sm')) : null,
     h('span', { class: 'txt' }, h('div', { class: 't' }, t), s ? h('div', { class: 's' }, s) : null),
     right ?? (onclick ? h('span', { class: 'chev' }, icon('chevR')) : null));
@@ -51,29 +53,29 @@ export function renderSettings() {
 
   const methodRows = [];
   if (m.kind === 'device') {
-    if (id === 'ring') methodRows.push(item({ t: 'Schema', right: select([['standard', '21 + 7 pausa'], ['continuous', 'Continuo']], cfg.mode, (v) => setCfg('mode', v)) }));
+    if (id === 'ring') methodRows.push(item({ sub: true, t: 'Schema', right: select([['standard', '21 + 7 pausa'], ['continuous', 'Continuo']], cfg.mode, (v) => setCfg('mode', v)) }));
     methodRows.push(
-      item({ t: 'Giorni di utilizzo', right: numberInput(cfg.inDays, 7, 35, (n) => setCfg('inDays', n || m.defaults.inDays)) }),
-      item({ t: 'Giorni di pausa', right: numberInput(cfg.breakDays, 0, 7, (n) => setCfg('breakDays', n ?? 7)) }),
-      item({ t: 'Limite fuori (ore)', right: numberInput(cfg.outLimitHours, 1, 48, (n) => setCfg('outLimitHours', n || m.defaults.outLimitHours)) }));
+      item({ sub: true, t: 'Giorni di utilizzo', right: numberInput(cfg.inDays, 7, 35, (n) => setCfg('inDays', n || m.defaults.inDays)) }),
+      item({ sub: true, t: 'Giorni di pausa', right: numberInput(cfg.breakDays, 0, 7, (n) => setCfg('breakDays', n ?? 7)) }),
+      item({ sub: true, t: 'Limite fuori (ore)', right: numberInput(cfg.outLimitHours, 1, 48, (n) => setCfg('outLimitHours', n || m.defaults.outLimitHours)) }));
   } else if (m.kind === 'pill') {
     const ptype = cfg.breakDays > 0 ? 'combined' : cfg.lateHours <= 3 ? 'pop' : 'deso';
-    methodRows.push(item({ t: 'Tipo', right: select([['combined', 'Combinata'], ['deso', 'Desogestrel'], ['pop', 'Minipillola 3 ore']], ptype, (v) => {
+    methodRows.push(item({ sub: true, t: 'Tipo', right: select([['combined', 'Combinata'], ['deso', 'Desogestrel'], ['pop', 'Minipillola 3 ore']], ptype, (v) => {
       const presets = { combined: { activeDays: 21, breakDays: 7, lateHours: 12 }, deso: { activeDays: 28, breakDays: 0, lateHours: 12 }, pop: { activeDays: 28, breakDays: 0, lateHours: 3 } };
       set((x) => { x.settings.methods.pill = { ...(x.settings.methods.pill || {}), ...presets[v] }; }, 'Salvato'); rerender();
     }) }));
     methodRows.push(
-      item({ t: 'Giorni di pillola', right: numberInput(cfg.activeDays, 1, 365, (n) => setCfg('activeDays', n || 21)) }),
-      item({ t: 'Giorni di pausa', right: numberInput(cfg.breakDays, 0, 7, (n) => setCfg('breakDays', n ?? 7)) }),
-      item({ t: 'Ritardo massimo (ore)', right: numberInput(cfg.lateHours, 1, 36, (n) => setCfg('lateHours', n || 12)) }));
+      item({ sub: true, t: 'Giorni di pillola', right: numberInput(cfg.activeDays, 1, 365, (n) => setCfg('activeDays', n || 21)) }),
+      item({ sub: true, t: 'Giorni di pausa', right: numberInput(cfg.breakDays, 0, 7, (n) => setCfg('breakDays', n ?? 7)) }),
+      item({ sub: true, t: 'Ritardo massimo (ore)', right: numberInput(cfg.lateHours, 1, 36, (n) => setCfg('lateHours', n || 12)) }));
   } else if (m.kind === 'interval') {
     const long = cfg.everyDays > 180;
     methodRows.push(long
-      ? item({ t: 'Durata (anni)', right: numberInput(Math.round(cfg.everyDays / 365), 1, 12, (n) => setCfg('everyDays', (n || 5) * 365)) })
-      : item({ t: 'Ogni (settimane)', right: numberInput(Math.round(cfg.everyDays / 7), 1, 26, (n) => setCfg('everyDays', (n || 12) * 7)) }));
+      ? item({ sub: true, t: 'Durata (anni)', right: numberInput(Math.round(cfg.everyDays / 365), 1, 12, (n) => setCfg('everyDays', (n || 5) * 365)) })
+      : item({ sub: true, t: 'Ogni (settimane)', right: numberInput(Math.round(cfg.everyDays / 7), 1, 26, (n) => setCfg('everyDays', (n || 12) * 7)) }));
   }
   methodRows.push(item({ ic: 'book', tone: 'fertile', t: 'Guida al metodo', s: 'Cosa fare se…, segnali d\'allarme', onclick: () => import('./app.js').then((x) => x.openGuide()) }));
-  if (m.items) methodRows.push(item({ t: `${m.items[0].toUpperCase() + m.items.slice(1)} rimasti`, right: numberInput(st.settings.supply[id], 0, 30, (n) => set((s) => { s.settings.supply[id] = n; })) }));
+  if (m.items) methodRows.push(item({ ic: 'box', t: `${m.items[0].toUpperCase() + m.items.slice(1)} rimasti`, right: numberInput(st.settings.supply[id], 0, 30, (n) => set((s) => { s.settings.supply[id] = n; })) }));
   if (m.kind !== 'none') { const n = st.events.filter((e) => e.method === id && e.type !== 'pill').length; methodRows.push(item({ ic: 'table', t: 'Storico', s: n === 1 ? '1 evento' : `${n} eventi`, onclick: eventsSheet })); }
 
   return h('div', {},
@@ -100,17 +102,17 @@ export function renderSettings() {
       item({ ic: 'lock', t: 'Codice di blocco', s: st.settings.pinHash ? 'Attivo' : null, onclick: pinSheet }),
       item({ ic: 'download', tone: 'brand', t: 'Backup', s: st.lastBackup ? `Ultimo ${fmtDay(st.lastBackup)}` : 'Mai fatto', onclick: exportBackup }),
       item({ ic: 'upload', t: 'Ripristina backup', onclick: importBackup }),
-      item({ ic: 'table', t: 'Esporta CSV', onclick: exportCsv })),
-    h('p', { class: 'muted tiny', style: { margin: '8px 6px 0' } }, 'I dati sono solo su questo iPhone.'),
-
-    h('div', { class: 'section-title' }, 'Info'),
-    h('div', { class: 'list' },
-      item({ ic: 'phone', t: 'Installa sulla Home', onclick: installSheet }),
+      item({ ic: 'table', t: 'Esporta CSV', onclick: exportCsv }),
       item({ ic: 'trash', tone: 'period', t: 'Cancella tutti i dati', onclick: async () => {
-        if (await confirmSheet({ title: 'Cancellare tutto?', text: 'Non si può annullare.', ok: 'Cancella tutto', danger: true })) {
+        if (await confirmSheet({ title: 'Cancellare tutti i dati?', text: 'Eventi, diario e impostazioni spariscono da questo iPhone. Non si può annullare.', ok: 'Cancella tutto', danger: true })) {
           store.resetAll(); toast('Dati cancellati'); rerender();
         }
       } })),
+    h('p', { class: 'muted tiny', style: { margin: '8px 6px 0' } }, 'I dati sono solo su questo iPhone.'),
+
+    h('div', { class: 'section-title' }, 'App'),
+    h('div', { class: 'list' },
+      item({ ic: 'phone', t: 'Installa sulla Home', onclick: installSheet })),
     h('p', { class: 'muted tiny', style: { textAlign: 'center', margin: '22px 0 0' } }, 'Ciclica 3.0 · non sostituisce il parere medico'),
   );
 }

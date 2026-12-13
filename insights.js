@@ -40,11 +40,11 @@ export function renderInsights() {
         stat('Puntualità', rep.adherence == null ? '–' : rep.adherence + '%'),
         stat('Cicli registrati', rep.rows.length),
         stat('Ciclo dopo la rimozione', rep.ws.samples ? '+' + rep.ws.offset : '–', rep.ws.samples ? 'giorni' : ''),
-        stat('Durata del ciclo', rep.ws.samples ? rep.ws.length : '–', rep.ws.samples ? 'giorni' : '')));
+        stat('Giorni di ciclo', rep.ws.samples ? rep.ws.length : '–', rep.ws.samples ? 'giorni' : '')));
       if (rep.longOut) parts.push(h('div', { class: 'alert', style: { marginTop: '12px' } }, h('b', {}, `${rep.longOut} ${rep.longOut === 1 ? 'volta' : 'volte'}`), ` fuori più di ${rep.cfg.outLimitHours} ore.`));
       parts.push(h('div', { class: 'section-title' }, 'Storico'));
       parts.push(h('div', { class: 'card scroll-x', style: { padding: '8px 10px' } }, h('table', { class: 't' },
-        h('thead', {}, h('tr', {}, ['Inizio', 'Giorni', 'Rimozione', 'Pausa', 'Ciclo', 'Spotting'].map((x) => h('th', {}, x)))),
+        h('thead', {}, h('tr', {}, ['Inizio', 'Giorni', 'Tolto', 'Pausa', 'Ciclo', 'Spotting'].map((x) => h('th', {}, x)))),
         h('tbody', {}, [...rep.rows].reverse().map((r) => h('tr', {},
           h('td', {}, fmtShort(r.cycle.insertedAt)),
           h('td', {}, r.inDays == null ? h('span', { class: 'muted' }, 'in corso') : fmt1(r.inDays)),
