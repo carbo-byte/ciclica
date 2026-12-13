@@ -97,6 +97,11 @@ export function openDay(key = todayKey(), { onSaved } = {}) {
       store.setDay(key, { ...d });
     } }, icon('plus'), 'Altro'));
 
+    // rapporti: scelta singola, controllo a pillola
+    const sexBox = h('div', { class: 'seg-ctl pill', role: 'group', 'aria-label': 'Rapporti' }, [{ id: '', label: 'No' }, ...SEX_OPTS].map((o) => h('button', {
+      'aria-pressed': String((sexSel[0] || '') === o.id),
+      onclick: (e) => { haptic(); sexSel.length = 0; if (o.id) sexSel.push(o.id); radio(sexBox, e.currentTarget); },
+    }, o.label)));
     const note = h('textarea', { rows: 3, placeholder: 'Scrivi qualcosa…', 'aria-label': 'Note' });
     note.value = d.note || '';
 
@@ -116,7 +121,7 @@ export function openDay(key = todayKey(), { onSaved } = {}) {
       sheetHead(isToday ? 'Oggi' : fmtDay(key), s.close),
       sub('drop', 'Ciclo', 'var(--period-ink)'), flowBox,
       sub('smile', 'Umore', 'var(--warn-ink)'), iconGrid(MOODS, d.moods, { kind: 'mood', iconOf: (x) => MOOD_ICON[x] }),
-      sub('heart', 'Rapporti', 'var(--brand-ink)'), iconGrid(SEX_OPTS, sexSel, { kind: 'sexo', multi: false, iconOf: (x) => (x === 'protected' ? 'shield' : 'heart') }),
+      sub('heart', 'Rapporti', 'var(--brand-ink)'), sexBox,
       sub('bolt', 'Sintomi', 'var(--fertile-ink)'), symBox,
       sub('gauge', 'Dolore'), painBox,
       sub('med', 'Farmaci', 'var(--method-ink)'), iconGrid(MEDS, d.meds, { kind: 'medi', iconOf: () => 'med' }),

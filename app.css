@@ -470,8 +470,8 @@ button.alert { font: inherit; color: inherit; }
 :focus-visible { outline: 2.5px solid var(--brand-ink); outline-offset: 2px; border-radius: 10px; }
 .btn:focus-visible, .chip:focus-visible, .sym:focus-visible { outline-offset: 3px; }
 .cal-day:focus-visible { outline-offset: -2px; border-radius: 14px; }
-.title, .hero-msg, .h2, .onb h1, .sheet-head h2 { text-wrap: balance; }
-.muted, .alert, .info-sec li { text-wrap: pretty; }
+.title, .hero-msg, .h2, .onb h1, .sheet-head h2 { text-wrap-style: balance; }
+.muted, .alert, .info-sec li { text-wrap-style: pretty; }
 .item.sub { padding-left: 58px; }
 .hero-actions .btn { min-height: 48px; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
@@ -509,6 +509,147 @@ input[type="time"].set-field { -webkit-appearance: none; appearance: none; }
 .set-danger { margin-top: 26px; }
 .set-row.danger { justify-content: center; }
 .set-row.danger .t { flex: none; color: var(--danger); font-weight: 600; text-align: center; }
-.set-note { font-size: 13.5px; color: var(--text-2); margin: 8px 4px 0; text-wrap: pretty; }
+.set-note { font-size: 13.5px; color: var(--text-2); margin: 8px 4px 0; text-wrap-style: pretty; }
 .set-foot { font-size: 13px; color: var(--text-2); text-align: center; margin: 18px 0 0; line-height: 1.5; }
 .sheet .set-group:first-of-type { margin-top: 22px; }
+
+/* =========================================================================
+   Restyling "card-oggetto" (v9)
+   Fondo neutro e calmo; il colore si concentra in un solo oggetto per schermata
+   (card a gradiente con trama guilloché). Numeri enormi e pesanti, il resto sobrio.
+   Vetro su tab bar e fogli. Biglietto per la prossima azione del metodo.
+   ========================================================================= */
+:root {
+  --bg: #F5F3F4; --surface: #FFFFFF; --surface-2: #F0ECEE; --surface-3: #E4DEE1;
+  --text: #1C1418; --line: rgba(60, 20, 40, .08);
+  --round: -apple-system, "SF Pro Display", BlinkMacSystemFont, system-ui, sans-serif;
+  --shadow: 0 1px 2px rgba(40, 10, 25, .04), 0 8px 24px rgba(40, 10, 25, .06);
+  --shadow-obj: 0 2px 6px rgba(40, 10, 25, .10), 0 18px 40px -12px rgba(40, 10, 25, .35);
+  /* gradienti: ogni punto regge testo bianco >= 4.5:1 */
+  --g-period: linear-gradient(140deg, #B8185A 0%, #CC3168 100%);
+  --g-method: linear-gradient(140deg, #0A685D 0%, #0C7A6D 100%);
+  --g-fertile: linear-gradient(140deg, #5A3CCF 0%, #7656E4 100%);
+  --g-brand: linear-gradient(140deg, #8E1F5C 0%, #C93F6B 100%);
+  --r-obj: 30px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg: #141114; --surface: #1E1A1F; --surface-2: #29232A; --surface-3: #372F38; --line: rgba(255, 255, 255, .07); --shadow-obj: 0 18px 40px -16px rgba(0, 0, 0, .7); }
+}
+:root[data-theme="dark"] { --bg: #141114; --surface: #1E1A1F; --surface-2: #29232A; --surface-3: #372F38; --line: rgba(255, 255, 255, .07); --shadow-obj: 0 18px 40px -16px rgba(0, 0, 0, .7); }
+
+/* tipografia: display pesante e compatto */
+.title { font-size: 34px; font-weight: 800; letter-spacing: -.035em; }
+.title, .cal-head h1, .h2, .section h2, .sheet-head h2, .onb h1, .stat .v, .card h3 { font-weight: 780; letter-spacing: -.025em; }
+.eyebrow { letter-spacing: .02em; text-transform: none; font-size: 14px; font-weight: 600; color: var(--text-2); }
+.card, .list, .tile, .stat { border-radius: 24px; }
+
+/* ---------- Oggetto a gradiente ---------- */
+.obj { position: relative; isolation: isolate; overflow: hidden; border-radius: var(--r-obj); padding: 22px 20px 20px; color: #fff; box-shadow: var(--shadow-obj); background: var(--g-brand); }
+.obj-period { background: var(--g-period); }
+.obj-method { background: var(--g-method); }
+.obj-fertile { background: var(--g-fertile); }
+.obj-brand { background: var(--g-brand); }
+/* trama guilloché: anelli concentrici sottili e un riflesso morbido */
+.obj::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(120% 80% at 100% 0%, rgba(255, 255, 255, .16), transparent 50%),
+    repeating-radial-gradient(circle at 115% -10%, rgba(255, 255, 255, .09) 0 1px, transparent 1.5px 10px); }
+.obj::after { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; border-radius: inherit; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .25), inset 0 0 0 1px rgba(255, 255, 255, .08); }
+.obj-top { display: flex; align-items: flex-start; gap: 10px; }
+.obj-head { flex: 1; min-width: 0; }
+.obj-kicker { font-size: 15px; font-weight: 650; }
+.obj-big { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin: 2px 0 4px; font-family: var(--round); }
+.obj-big .n { font-size: 84px; font-weight: 800; letter-spacing: -.06em; line-height: .95; font-variant-numeric: tabular-nums; }
+.obj-big .pre, .obj-big .post { font-size: 22px; font-weight: 750; letter-spacing: -.02em; }
+.obj-big .pre { flex-basis: 100%; margin-bottom: -6px; }
+.obj-word { font-family: var(--round); font-size: 46px; font-weight: 800; letter-spacing: -.045em; line-height: 1.02; margin: 6px 0 8px; }
+.obj-sub { font-size: 15px; font-weight: 550; }
+/* anello del ciclo in bianco dentro l'oggetto */
+.cyclering.obj-ring { width: 112px; height: 112px; margin: 0; flex: none;
+  --surface-3: rgba(255, 255, 255, .16); --method-soft: rgba(255, 255, 255, .3); --fertile-soft: rgba(255, 255, 255, .3); --fertile: rgba(255, 255, 255, .85);
+  --period-soft: rgba(255, 255, 255, .7); --period-mid: #fff; --period: #fff; --surface: #fff; --brand: rgba(0, 0, 0, .3); }
+.obj .today-log { justify-content: flex-start; margin-top: 16px; }
+.obj .tag, .obj .tag[class*="-t"] { background: rgba(0, 0, 0, .2); color: #fff; }
+.obj .link { color: #fff; margin-top: 10px; text-decoration: underline; text-underline-offset: 3px; }
+.obj-btn { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 50px; margin-top: 16px; border-radius: 999px; background: #fff; color: #8E1F4C; font-weight: 700; font-size: 16px; transition: transform .12s var(--ease); }
+.obj-method .obj-btn { color: #0B5E54; }
+.obj-fertile .obj-btn { color: #4A2FB8; }
+.obj-btn:active, .obj:active > .obj-btn:active { transform: scale(.97); }
+.obj :focus-visible { outline-color: #fff; }
+@keyframes objIn { from { opacity: 0; transform: translateY(10px) scale(.98); } to { opacity: 1; transform: none; } }
+#view.enter .obj { animation: objIn .42s var(--ease) both; }
+
+/* ---------- Biglietto ---------- */
+.ticket { position: relative; background: var(--surface); border-radius: 26px; padding: 16px 18px 14px; box-shadow: var(--shadow); }
+.tk-head { display: flex; align-items: center; gap: 10px; min-height: 30px; }
+.tk-eyebrow { font-size: 14px; font-weight: 600; color: var(--text-2); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tk-title { font-family: var(--round); font-size: 20px; font-weight: 760; letter-spacing: -.02em; margin-top: 10px; }
+.tk-time { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-top: 2px; }
+.tk-hour { font-family: var(--round); font-size: 52px; font-weight: 800; letter-spacing: -.05em; line-height: 1; font-variant-numeric: tabular-nums; }
+.tk-date { display: flex; flex-direction: column; align-items: flex-end; text-align: right; font-size: 14px; color: var(--text-2); padding-bottom: 4px; }
+.tk-date b { color: var(--text); font-weight: 650; font-size: 15px; }
+.tk-perf { position: relative; height: 1px; margin: 16px -18px 14px; background-image: linear-gradient(to right, var(--line) 50%, transparent 0); background-size: 10px 1px; }
+.tk-perf::before, .tk-perf::after { content: ""; position: absolute; top: -9px; width: 18px; height: 18px; border-radius: 50%; background: var(--bg); }
+.tk-perf::before { left: -9px; }
+.tk-perf::after { right: -9px; }
+.tk-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.tk-actions.one { grid-template-columns: 1fr; }
+.tk-actions .btn { border-radius: 999px; }
+.ticket .link { min-height: 44px; }
+.tag.tap { min-height: 32px; padding: 6px 11px; position: relative; }
+.tag.tap::after { content: ""; position: absolute; inset: -6px; }
+
+/* ---------- Tab bar di vetro, sospesa ---------- */
+#tabs { left: 12px; right: 12px; bottom: calc(var(--safe-b) + 8px); height: 66px; padding-bottom: 0; max-width: 540px; margin: 0 auto; border-radius: 30px; border-top: 0;
+  background: color-mix(in srgb, var(--surface) 70%, transparent); backdrop-filter: blur(24px) saturate(1.8); -webkit-backdrop-filter: blur(24px) saturate(1.8);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 7%, transparent), 0 12px 32px -8px rgba(40, 10, 25, .25); }
+#view { padding-bottom: calc(66px + var(--safe-b) + 36px); }
+#toast { bottom: calc(66px + var(--safe-b) + 22px); border-radius: 999px; }
+#tabs .tab-add { width: 54px; height: 54px; }
+
+/* ---------- Fogli di vetro ---------- */
+.sheet { background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(30px) saturate(1.6); -webkit-backdrop-filter: blur(30px) saturate(1.6); border-radius: 30px 30px 0 0; box-shadow: 0 -10px 40px rgba(0, 0, 0, .12); }
+.sheet-backdrop { background: rgba(20, 8, 14, .28); }
+.sheet-head h2 { font-size: 24px; }
+.sheet .btn, .sheet-head .btn { border-radius: 999px; }
+.seg-ctl { border-radius: 999px; padding: 4px; }
+.seg-ctl button { border-radius: 999px; min-height: 40px; }
+.seg-ctl.pill button[aria-pressed="true"] { background: var(--brand-strong); color: var(--on-color); box-shadow: none; }
+.btn { border-radius: 999px; }
+.btn.small { border-radius: 999px; }
+
+/* ---------- Calendario ---------- */
+.cal-head h1 { font-size: 36px; font-weight: 800; letter-spacing: -.04em; }
+.cal-head .yr { font-weight: 700; }
+.legend { font-size: 12.5px; gap: 6px 12px; margin: 12px 6px 0; }
+.daypanel { border-radius: 28px; padding: 18px; }
+.dp-date { display: flex; align-items: center; gap: 12px; }
+.dp-n { font-family: var(--round); font-size: 46px; font-weight: 800; letter-spacing: -.05em; line-height: 1; font-variant-numeric: tabular-nums; }
+.dp-l { display: flex; flex-direction: column; font-size: 14px; font-weight: 500; color: var(--text-2); line-height: 1.25; }
+.dp-l b { font-size: 16px; font-weight: 700; color: var(--text); }
+.daypanel .actions .btn { border-radius: 999px; }
+
+/* ---------- Analisi ---------- */
+.grid2.stats > .stat:first-child { grid-column: 1 / -1; padding: 18px 20px; }
+.grid2.stats > .stat:first-child .v { font-size: 64px; font-weight: 800; letter-spacing: -.055em; line-height: 1; margin-top: 6px; }
+.grid2.stats > .stat:first-child .v small { font-size: 18px; letter-spacing: -.01em; }
+.lead { margin-bottom: 16px; }
+.lead-n { font-family: var(--round); font-size: 48px; font-weight: 800; letter-spacing: -.05em; line-height: 1; font-variant-numeric: tabular-nums; }
+.lead-n small { font-size: 17px; font-weight: 650; letter-spacing: -.01em; color: var(--text-2); }
+.lead-c { font-size: 14.5px; color: var(--text-2); margin-top: 4px; }
+
+/* ---------- Altro: la card profilo diventa il documento ---------- */
+.set-profile.obj { padding: 20px; color: #fff; background: var(--g-brand); box-shadow: var(--shadow-obj); }
+.set-profile.obj .set-avatar { background: rgba(255, 255, 255, .2); color: #fff; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .3); }
+.set-profile.obj .name { font-size: 24px; font-weight: 800; letter-spacing: -.03em; }
+.set-profile.obj .meta { color: #fff; font-weight: 550; }
+.set-profile.obj .chev { color: #fff; }
+.set-list { border-radius: 24px; }
+.set-danger .set-row { min-height: 52px; }
+
+@media (prefers-reduced-motion: reduce) { #view.enter .obj { animation: none; } }
+.sheet .sub { text-transform: none; letter-spacing: -.005em; font-size: 16px; font-weight: 700; }
+label.lbl { text-transform: none; letter-spacing: 0; font-size: 14px; }
+.section-title { text-transform: none; letter-spacing: 0; font-size: 15px; font-weight: 700; color: var(--text-2); }
+.grid2.stats > .stat:last-child:nth-child(even) { grid-column: 1 / -1; }
+table.t th { text-transform: none; letter-spacing: 0; font-size: 12.5px; }

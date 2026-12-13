@@ -10,6 +10,11 @@ function stat(k, v, unit) {
   return h('div', { class: 'stat' }, h('div', { class: 'k' }, k), h('div', { class: 'v' }, v, unit ? h('small', {}, ' ' + unit) : null));
 }
 
+// Il numero grande in cima a ogni sezione
+function lead(n, unit, caption) {
+  return h('div', { class: 'lead' }, h('div', { class: 'lead-n' }, n, unit ? h('small', {}, ' ' + unit) : null), h('div', { class: 'lead-c' }, caption));
+}
+
 function bars(entries, max, cls = '') {
   return h('div', { class: 'bars' }, entries.map(([label, val, txt]) => h('div', { class: 'bar' },
     h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, label),
@@ -36,7 +41,7 @@ export function renderInsights() {
     const rep = deviceReport(st);
     if (!rep.rows.length) parts.push(h('div', { class: 'card' }, h('p', { class: 'muted small' }, 'Ancora nessun dato.')));
     else {
-      parts.push(h('div', { class: 'grid2' },
+      parts.push(h('div', { class: 'grid2 stats' },
         stat('Puntualità', rep.adherence == null ? '–' : rep.adherence + '%'),
         stat('Cicli registrati', rep.rows.length),
         stat('Ciclo dopo la rimozione', rep.ws.samples ? '+' + rep.ws.offset : '–', rep.ws.samples ? 'giorni' : ''),
@@ -56,7 +61,7 @@ export function renderInsights() {
   } else if (m.kind === 'pill') {
     const rep = pillReport(st);
     const ws = withdrawalStats(st);
-    parts.push(h('div', { class: 'grid2' },
+    parts.push(h('div', { class: 'grid2 stats' },
       stat('Puntualità', rep && rep.adherence != null ? rep.adherence + '%' : '–'),
       stat('Dimenticate', rep ? rep.missed : '–'),
       stat('In ritardo', rep ? rep.lateDays : '–'),
@@ -64,7 +69,7 @@ export function renderInsights() {
   } else {
     const p = statPrediction(st);
     const lens = cl.cycles.map((c) => c.length);
-    parts.push(h('div', { class: 'grid2' },
+    parts.push(h('div', { class: 'grid2 stats' },
       stat('Ciclo tipico', p.cycleLength && p.samples ? p.cycleLength : '–', p.samples ? 'giorni' : ''),
       stat('Mestruazioni', cl.periodMedian ?? '–', cl.periodMedian ? 'giorni' : ''),
       stat('Variabilità', p.half != null && p.samples >= 3 ? '±' + p.half : '–', p.samples >= 3 ? 'giorni' : ''),
@@ -72,13 +77,13 @@ export function renderInsights() {
     if (lens.length) {
       const last = cl.cycles.slice(-8);
       parts.push(h('div', { class: 'section-title' }, 'Ultimi cicli'));
-      parts.push(h('div', { class: 'card' }, bars(last.map((c) => [fmtShort(c.start), c.length, c.length + ' gg']), Math.max(...last.map((c) => c.length)))));
+      parts.push(h('div', { class: 'card' }, lead(Math.round(lens.reduce((a, b) => a + b, 0) / lens.length), 'giorni', 'Durata media del ciclo'), bars(last.map((c) => [fmtShort(c.start), c.length, c.length + ' gg']), Math.max(...last.map((c) => c.length)))));
     }
   }
 
   const top = Object.entries(sym.total).sort((a, b) => b[1] - a[1]).slice(0, 8);
   parts.push(h('div', { class: 'section-title' }, 'Sintomi, ultimi 6 mesi'));
-  parts.push(top.length ? h('div', { class: 'card' }, bars(top.map(([k, v]) => [k, v, v + ' gg']), top[0][1])) : h('div', { class: 'card' }, h('p', { class: 'muted small' }, 'Nessun sintomo registrato.')));
+  parts.push(top.length ? h('div', { class: 'card' }, lead(top[0][1], top[0][1] === 1 ? 'giorno' : 'giorni', `${top[0][0]}, il più frequente`), bars(top.map(([k, v]) => [k, v, v + ' gg']), top[0][1])) : h('div', { class: 'card' }, h('p', { class: 'muted small' }, 'Nessun sintomo registrato.')));
 
   const phases = Object.entries(sym.byPhase).filter(([p]) => p !== 'Altro');
   if (phases.length > 1 && top.length) {
@@ -97,7 +102,7 @@ export function renderInsights() {
   const moods = Object.entries(sym.moods).sort((a, b) => b[1] - a[1]).slice(0, 6);
   if (moods.length) {
     parts.push(h('div', { class: 'section-title' }, 'Umore'));
-    parts.push(h('div', { class: 'card' }, bars(moods.map(([k, v]) => [k, v, v + ' gg']), moods[0][1])));
+    parts.push(h('div', { class: 'card' }, lead(moods[0][1], moods[0][1] === 1 ? 'giorno' : 'giorni', `${moods[0][0]}, l'umore più frequente`), bars(moods.map(([k, v]) => [k, v, v + ' gg']), moods[0][1])));
   }
   if (sym.avgPain != null) parts.push(h('div', { class: 'grid2', style: { marginTop: '12px' } }, stat('Dolore medio', fmt1(sym.avgPain), '/10'), stat('Giorni con dolore', sym.painDays)));
 

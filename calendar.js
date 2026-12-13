@@ -2,7 +2,7 @@
 import * as store from './store.js';
 import { h } from './ui.js';
 import { predictions, deviceCycles, devicePhaseOn, upcomingEvents, pillStatus } from './engine.js';
-import { dayKey, todayKey, MONTHS, WD_SHORT, fromKey, fmtDay, fmtTime, diffDays } from './dates.js';
+import { dayKey, todayKey, MONTHS, WD_SHORT, WEEKDAYS as WD_LONG, fromKey, fmtDay, fmtTime, diffDays } from './dates.js';
 import { openDay, openEvent, remindEvent, eventLabel, FLOW_LABEL } from './log.js';
 import { METHODS, eventName } from './methods.js';
 import { icon, EVENT_ICON, MOOD_ICON, SYMPTOM_ICON } from './icons.js';
@@ -206,7 +206,11 @@ function dayPanel(s, key, { preds, upcoming, cycles, onChange }) {
 
   const label = key === today ? 'Oggi' : cap(fmtDay(key));
   return h('div', { class: 'card daypanel' },
-    h('div', { class: 'head' }, h('h2', {}, label), isFuture ? h('span', { class: 'tag' }, diffDays(today, key) === 1 ? 'domani' : `tra ${diffDays(today, key)} giorni`) : null),
+    h('div', { class: 'head' },
+      h('h2', { class: 'dp-date', 'aria-label': label },
+        h('span', { class: 'dp-n', 'aria-hidden': 'true' }, fromKey(key).getDate()),
+        h('span', { class: 'dp-l', 'aria-hidden': 'true' }, h('b', {}, key === today ? 'Oggi' : cap(WD_LONG[fromKey(key).getDay()])), MONTHS[fromKey(key).getMonth()])),
+      isFuture ? h('span', { class: 'tag' }, diffDays(today, key) === 1 ? 'domani' : `tra ${diffDays(today, key)} giorni`) : key < today ? h('span', { class: 'tag' }, diffDays(key, today) === 1 ? 'ieri' : `${diffDays(key, today)} giorni fa`) : null),
     tags.length ? h('div', { class: 'loglines', style: { marginBottom: '10px' } }, tags) : null,
     m.kind !== 'none' ? h('div', {}, rows.length ? rows : h('p', { class: 'empty' }, isFuture ? 'Nessun evento pianificato.' : 'Nessun evento del metodo.')) : null,
     bits.length ? h('div', { style: { marginTop: '12px' } },

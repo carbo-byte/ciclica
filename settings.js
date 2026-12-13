@@ -84,7 +84,7 @@ export function renderSettings() {
     h('h1', { class: 'title' }, 'Altro'),
 
     // profilo e metodo: l'unico elemento in evidenza
-    h('button', { class: 'set-profile', onclick: profileSheet, 'aria-label': `${st.profile.name || 'Profilo'}, ${m.label}. Modifica nome e metodo` },
+    h('button', { class: 'set-profile obj obj-brand', onclick: profileSheet, 'aria-label': `${st.profile.name || 'Profilo'}, ${m.label}. Modifica nome e metodo` },
       h('span', { class: 'set-avatar' }, icon(METHOD_ICON[id], 'lg')),
       h('span', { class: 'txt' },
         h('span', { class: 'name' }, st.profile.name || 'Il tuo profilo'),
