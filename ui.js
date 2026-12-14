@@ -1,4 +1,5 @@
 // Piccoli helper per costruire l'interfaccia senza framework.
+import * as store from './store.js';
 
 export function h(tag, attrs = {}, ...children) {
   const el = document.createElement(tag);
@@ -31,13 +32,25 @@ export function svg(markup, cls = '') {
 }
 
 let toastTimer;
-export function toast(msg, ic = null, ms = 2400) {
+// Toast: messaggio breve, con icona o con Luna, e un'azione facoltativa (es. Annulla)
+export function toast(msg, ic = null, ms = 2400, { action = null, luna = null } = {}) {
   const t = document.getElementById('toast');
-  t.textContent = msg;
-  if (ic) import('./icons.js').then((m) => t.prepend(m.icon(ic)));
+  const hide = () => t.classList.remove('show');
+  t.replaceChildren();
+  t.classList.toggle('has-action', !!action);
+  if (luna && store.get().settings.mascot !== false) t.append(h('img', { src: `mascot/${luna}.webp`, alt: '', class: 'toast-luna' }));
+  else if (ic) import('./icons.js').then((m) => { if (t.firstChild && !t.querySelector('.ic')) t.prepend(m.icon(ic)); });
+  t.append(h('span', { class: 'toast-t' }, msg));
+  if (action) t.append(h('button', { class: 'toast-act', onclick: () => { clearTimeout(toastTimer); hide(); action.fn(); } }, action.label));
+  t.classList.remove('show'); void t.offsetWidth;
   t.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('show'), ms);
+  toastTimer = setTimeout(hide, action ? Math.max(ms, 5000) : ms);
+}
+
+// Toast con "Annulla": ripristina lo stato fotografato prima dell'azione
+export function undoToast(msg, snap, after, opts = {}) {
+  toast(msg, opts.ic || null, 5000, { luna: opts.luna, action: { label: 'Annulla', fn: () => { store.restore(snap); after && after(); toast('Annullato', 'swap'); } } });
 }
 
 // Bottom sheet. Restituisce {close, el}

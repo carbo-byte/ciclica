@@ -1,5 +1,6 @@
 import * as store from './store.js';
-import { h, sheet, sheetHead, toast, confirmSheet } from './ui.js';
+import { h, sheet, sheetHead, toast, undoToast, confirmSheet } from './ui.js';
+import * as luna from './mascot.js';
 import { openIcs, reminderPlan } from './ics.js';
 import { openEditEvent, eventLabel } from './log.js';
 import { EVENT_ICON } from './icons.js';
@@ -73,6 +74,9 @@ export function renderSettings() {
   const fertile = h('input', { type: 'checkbox', class: 'switch', checked: st.settings.showFertile });
   fertile.addEventListener('change', () => set((s) => { s.settings.showFertile = fertile.checked; }));
 
+  const mascot = h('input', { type: 'checkbox', class: 'switch', checked: luna.isOn(st) });
+  mascot.addEventListener('change', () => set((s) => { s.settings.mascot = mascot.checked; }, mascot.checked ? 'Luna è tornata' : 'Luna si riposa'));
+
   const theme = select([['auto', 'Automatico'], ['light', 'Chiaro'], ['dark', 'Scuro']], st.settings.theme, (v) => { set((s) => { s.settings.theme = v; }); applyTheme(); });
   theme.classList.add('set-field');
 
@@ -84,7 +88,7 @@ export function renderSettings() {
     h('h1', { class: 'title' }, 'Altro'),
 
     // profilo e metodo: l'unico elemento in evidenza
-    h('button', { class: 'set-profile obj obj-brand', onclick: profileSheet, 'aria-label': `${st.profile.name || 'Profilo'}, ${m.label}. Modifica nome e metodo` },
+    h('button', { class: 'set-profile', onclick: profileSheet, 'aria-label': `${st.profile.name || 'Profilo'}, ${m.label}. Modifica nome e metodo` },
       h('span', { class: 'set-avatar' }, icon(METHOD_ICON[id], 'lg')),
       h('span', { class: 'txt' },
         h('span', { class: 'name' }, st.profile.name || 'Il tuo profilo'),
@@ -108,6 +112,7 @@ export function renderSettings() {
 
     group('App',
       row({ ic: 'moon', t: 'Tema', right: theme }),
+      row({ ic: 'smile', t: 'Mostra Luna, la mascotte', right: mascot }),
       row({ ic: 'phone', t: 'Installa sulla Home', onclick: installSheet })),
 
     h('div', { class: 'set-list set-danger' },
@@ -130,8 +135,11 @@ function profileSheet() {
     const nameIn = h('input', { type: 'text', class: 'set-field wide', value: st.profile.name, placeholder: 'Facoltativo', autocomplete: 'given-name' });
     nameIn.addEventListener('change', () => { store.update((x) => { x.profile.name = nameIn.value.trim(); }); rerender(); });
     const method = select(METHOD_ORDER.map((k) => [k, METHODS[k].label]), st.settings.method, (v) => {
+      const snap = store.snapshot();
       store.update((x) => { x.settings.method = v; x.methodHistory.push({ method: v, from: todayKey() }); });
-      toast('Metodo aggiornato'); rerender();
+      s.close();
+      rerender();
+      undoToast(`Metodo: ${METHODS[v].label}`, snap, rerender, { ic: 'checkCircle' });
     });
     method.classList.add('set-field');
     return h('div', {},

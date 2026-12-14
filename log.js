@@ -1,6 +1,6 @@
 // Fogli per registrare la giornata e gli eventi del metodo contraccettivo.
 import * as store from './store.js';
-import { h, sheet, sheetHead, toast, confirmSheet, haptic } from './ui.js';
+import { h, sheet, sheetHead, toast, undoToast, haptic } from './ui.js';
 import { fmtDay, fmtTime, dayKey, fromKey, todayKey, withTime } from './dates.js';
 import { METHODS, eventTypes, eventName, cfgOf } from './methods.js';
 import { reminderPlan, openIcs, openEventsIcs } from './ics.js';
@@ -40,11 +40,11 @@ function drops(n) {
 // Griglia di scelte con icona (sintomi, umori, farmaci, rapporti)
 function iconGrid(list, selected, { kind, iconOf, multi = true, onChange }) {
   const box = h('div', { class: 'symgrid' });
-  for (const it of list) {
+  const make = (it) => {
     const id = typeof it === 'string' ? it : it.id;
     const label = typeof it === 'string' ? it : it.label;
     const isOn = () => (multi ? selected.includes(id) : selected[0] === id);
-    box.append(h('button', {
+    return h('button', {
       class: 'sym ' + kind, 'aria-pressed': String(isOn()),
       onclick: (e) => {
         haptic();
@@ -53,8 +53,10 @@ function iconGrid(list, selected, { kind, iconOf, multi = true, onChange }) {
         e.currentTarget.setAttribute('aria-pressed', String(isOn()));
         onChange && onChange();
       },
-    }, icon(iconOf(id), ''), label));
-  }
+    }, icon(iconOf(id), ''), label);
+  };
+  for (const it of list) box.append(make(it));
+  box.make = make;
   return box;
 }
 
@@ -74,6 +76,23 @@ export function openDay(key = todayKey(), { onSaved } = {}) {
   const symptomList = [...base, ...st.customSymptoms.filter((x) => !SYMPTOMS.includes(x))];
   const isToday = key === todayKey();
   const sexSel = d.sex ? [d.sex] : [];
+  const before = JSON.stringify(store.getDay(key));
+  let note = null; let saved = false;
+
+  // Salva il diario. Chiamato da "Salva" o chiudendo il foglio (nessuna modifica va persa).
+  const commit = (auto) => {
+    if (saved) return;
+    saved = true;
+    d.note = note ? note.value.trim() : d.note;
+    d.sex = sexSel[0] || '';
+    if (!d.sex) delete d.sex;
+    if (!d.pain) delete d.pain;
+    const snap = store.snapshot();
+    store.setDay(key, d);
+    if (JSON.stringify(store.getDay(key)) === before) { if (!auto) toast('Nessuna modifica'); return; }
+    undoToast(auto ? 'Diario salvato' : 'Salvato', snap, onSaved, { luna: 'felice', ic: 'checkCircle' });
+    onSaved && onSaved();
+  };
 
   sheet((s) => {
     const flowBox = h('div', { class: 'flowpick' }, FLOWS.map((f) => h('button', {
@@ -88,33 +107,30 @@ export function openDay(key = todayKey(), { onSaved } = {}) {
     painBox.setAttribute('aria-label', 'Dolore da 0 a 10');
 
     const symBox = iconGrid(symptomList, d.symptoms, { kind: 'symptom', iconOf: (x) => SYMPTOM_ICON[x] || 'bolt' });
-    symBox.append(h('button', { class: 'sym', onclick: () => {
-      const name = (prompt('Nuovo sintomo') || '').trim();
-      if (!name) return;
+    // nuovo sintomo: campo in linea, senza uscire dal foglio
+    const addBtn = h('button', { class: 'sym', onclick: () => { addRow.hidden = false; addBtn.hidden = true; addIn.focus(); } }, icon('plus'), 'Altro');
+    const addIn = h('input', { class: 'field', placeholder: 'Nome del sintomo', 'aria-label': 'Nome del nuovo sintomo', maxlength: 30, enterkeyhint: 'done' });
+    const addCustom = () => {
+      const name = addIn.value.trim();
+      if (!name) { addRow.hidden = true; addBtn.hidden = false; return; }
       store.update((x) => { if (!x.customSymptoms.includes(name)) x.customSymptoms.push(name); });
       if (!d.symptoms.includes(name)) d.symptoms.push(name);
-      s.close(); setTimeout(() => openDay(key, { onSaved }), 300);
-      store.setDay(key, { ...d });
-    } }, icon('plus'), 'Altro'));
+      if (![...symBox.querySelectorAll('.sym')].some((b) => b.textContent === name)) symBox.insertBefore(symBox.make(name), addBtn);
+      addIn.value = ''; addRow.hidden = true; addBtn.hidden = false; haptic();
+    };
+    addIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addCustom(); } });
+    const addRow = h('div', { class: 'add-row', hidden: true }, addIn, h('button', { class: 'btn small', onclick: addCustom }, 'Aggiungi'));
+    symBox.append(addBtn);
 
     // rapporti: scelta singola, controllo a pillola
     const sexBox = h('div', { class: 'seg-ctl pill', role: 'group', 'aria-label': 'Rapporti' }, [{ id: '', label: 'No' }, ...SEX_OPTS].map((o) => h('button', {
       'aria-pressed': String((sexSel[0] || '') === o.id),
       onclick: (e) => { haptic(); sexSel.length = 0; if (o.id) sexSel.push(o.id); radio(sexBox, e.currentTarget); },
     }, o.label)));
-    const note = h('textarea', { rows: 3, placeholder: 'Scrivi qualcosa…', 'aria-label': 'Note' });
+    note = h('textarea', { rows: 3, placeholder: 'Scrivi qualcosa…', 'aria-label': 'Note' });
     note.value = d.note || '';
 
-    const save = () => {
-      d.note = note.value.trim();
-      d.sex = sexSel[0] || '';
-      if (!d.sex) delete d.sex;
-      if (!d.pain) delete d.pain;
-      store.setDay(key, d);
-      s.close();
-      toast('Salvato', 'checkCircle');
-      onSaved && onSaved();
-    };
+    const save = () => { commit(false); s.close(); };
 
     const sub = (ic, t, color) => h('div', { class: 'sub', style: color ? { color } : null }, icon(ic), t);
     return h('div', {},
@@ -122,14 +138,14 @@ export function openDay(key = todayKey(), { onSaved } = {}) {
       sub('drop', 'Ciclo', 'var(--period-ink)'), flowBox,
       sub('smile', 'Umore', 'var(--warn-ink)'), iconGrid(MOODS, d.moods, { kind: 'mood', iconOf: (x) => MOOD_ICON[x] }),
       sub('heart', 'Rapporti', 'var(--brand-ink)'), sexBox,
-      sub('bolt', 'Sintomi', 'var(--fertile-ink)'), symBox,
+      sub('bolt', 'Sintomi', 'var(--fertile-ink)'), symBox, addRow,
       sub('gauge', 'Dolore'), painBox,
       sub('med', 'Farmaci', 'var(--method-ink)'), iconGrid(MEDS, d.meds, { kind: 'medi', iconOf: () => 'med' }),
       sub('note', 'Note'), note,
       // Salva sempre raggiungibile, anche a metà del foglio
       h('div', { class: 'sheet-foot' }, h('button', { class: 'btn', onclick: save }, icon('check'), 'Salva')),
     );
-  });
+  }, { onClose: () => commit(true) });
 }
 
 // ---------------- Evento del metodo: registrato (passato) o pianificato (futuro) ----------------
@@ -167,6 +183,7 @@ export function openEvent({ key = todayKey(), type = null, at = null, event = nu
         const at2 = when();
         if (isNaN(at2)) { toast('Data non valida'); return; }
         const fut = at2 > new Date(Date.now() + 60000);
+        const snap = store.snapshot();
         let saved;
         if (event) {
           store.patchEvent(event.id, { type: draft.type, at: at2, planned: fut ? true : false });
@@ -183,7 +200,7 @@ export function openEvent({ key = todayKey(), type = null, at = null, event = nu
           store.patchEvent(saved.id, { reminded: true });
           toast('Salvato. Aggiungi l\'avviso al Calendario');
           setTimeout(() => openEventsIcs(store.get(), [saved]).catch(() => toast('Impossibile creare l\'avviso')), 300);
-        } else toast(fut ? 'Pianificato' : 'Registrato');
+        } else undoToast(event ? 'Modificato' : fut ? `Pianificato: ${fmtDay(at2)}, ${fmtTime(at2)}` : `${eventName(method, draft.type)}: registrato`, snap, onDone, { luna: fut ? null : 'felice', ic: 'checkCircle' });
       };
 
       body.replaceChildren(...[
@@ -201,12 +218,12 @@ export function openEvent({ key = todayKey(), type = null, at = null, event = nu
           toggle) : null,
         draft.type === 'out' ? h('p', { class: 'muted small' }, `Sotto le ${cfgOf(st, method).outLimitHours} ore la protezione non si riduce.`) : null,
         h('button', { class: 'btn', onclick: save }, icon(future ? 'calendar' : 'check'), future ? 'Pianifica' : 'Registra'),
-        event ? h('button', { class: 'btn danger', onclick: async () => {
+        event ? h('button', { class: 'btn danger', onclick: () => {
+          const snap = store.snapshot();
           s.close();
-          if (await confirmSheet({ title: 'Eliminare l\'evento?', text: `${eventLabel(event)}, ${fmtDay(event.at)} ${fmtTime(event.at)}`, ok: 'Elimina', danger: true })) {
-            store.removeEvent(event.id); toast('Eliminato'); onDone && onDone();
-          }
-        } }, icon('trash'), 'Elimina') : null,
+          store.removeEvent(event.id); onDone && onDone();
+          undoToast(`Eliminato: ${eventLabel(event).toLowerCase()}`, snap, onDone, { ic: 'trash' });
+        } }, icon('trash'), 'Elimina evento') : null,
       ].filter(Boolean));
     };
     draw();
@@ -224,19 +241,24 @@ export function logNow(type, onDone) {
   const st = store.get();
   const method = st.settings.method;
   const m = METHODS[method];
-  store.addEvent(type, new Date(), method);
+  const snap = store.snapshot();
+  const at = new Date();
+  store.addEvent(type, at, method);
   if (['insert', 'pack'].includes(type) || (type === 'change' && m.kind === 'device')) {
     store.update((x) => { const n = x.settings.supply[method]; if (typeof n === 'number' && n > 0) x.settings.supply[method] = n - 1; });
   }
-  haptic(); toast('Registrato');
+  haptic();
   onDone && onDone();
+  undoToast(`${eventName(method, type)} alle ${fmtTime(at)}`, snap, onDone, { luna: 'felice', ic: 'checkCircle' });
 }
 
 // Conferma di un evento pianificato già scaduto
 export function confirmPlanned(e, done, onDone) {
-  if (done) { store.patchEvent(e.id, { planned: false }); toast('Confermato'); }
+  const snap = store.snapshot();
+  if (done) store.patchEvent(e.id, { planned: false });
   else store.removeEvent(e.id);
   onDone && onDone();
+  undoToast(done ? 'Confermato' : 'Tolto dal piano', snap, onDone, { luna: done ? 'felice' : null, ic: 'checkCircle' });
 }
 
 // Avviso per l'evento previsto o pianificato

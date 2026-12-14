@@ -1,4 +1,5 @@
 import * as store from './store.js';
+import * as luna from './mascot.js';
 import { h } from './ui.js';
 import { deviceReport, pillReport, symptomStats, cycleLengths, statPrediction, withdrawalStats } from './engine.js';
 import { fmtShort, fmtDay, fmtTime } from './dates.js';
@@ -36,10 +37,18 @@ export function renderInsights() {
   const sym = symptomStats(st);
   const cl = cycleLengths(st);
   const parts = [h('h1', { class: 'title' }, 'Analisi')];
+  // stato vuoto: cosa è questa schermata, perché è vuota, come iniziare
+  if (Object.keys(st.days).length < 3 && st.events.filter((e) => e.method === st.settings.method).length < 2) {
+    parts.push(h('div', { class: 'card empty-card' },
+      luna.isOn(st) ? luna.img('sorpresa', 'luna-empty') : null,
+      h('h2', {}, 'Qui vedrai come va'),
+      h('p', { class: 'muted' }, 'Durata dei cicli, sintomi più frequenti e puntualità del metodo. Bastano poche settimane di dati.'),
+      h('button', { class: 'btn', onclick: () => import('./log.js').then((x) => x.openDay(undefined, { onSaved: () => import('./app.js').then((a) => a.render()) })) }, 'Compila il diario di oggi')));
+  }
 
   if (m.kind === 'device') {
     const rep = deviceReport(st);
-    if (!rep.rows.length) parts.push(h('div', { class: 'card' }, h('p', { class: 'muted small' }, 'Ancora nessun dato.')));
+    if (!rep.rows.length) parts.push(h('div', { class: 'card' }, h('p', { class: 'muted small' }, `Registra quando metti e togli ${m.item === 'anello' ? 'l\'anello' : 'il cerotto'}: qui comparirà la puntualità.`)));
     else {
       parts.push(h('div', { class: 'grid2 stats' },
         stat('Puntualità', rep.adherence == null ? '–' : rep.adherence + '%'),

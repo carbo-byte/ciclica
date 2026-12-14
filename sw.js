@@ -1,9 +1,10 @@
 // Service worker: rende l'app utilizzabile offline.
-const VERSION = 'ciclica-v9';
+const VERSION = 'ciclica-v10';
 const ASSETS = [
   './', './index.html', './app.css',
   './app.js', './store.js', './engine.js', './dates.js', './ics.js', './ui.js',
-  './log.js', './calendar.js', './insights.js', './settings.js', './methods.js', './icons.js', './guide.js',
+  './log.js', './calendar.js', './insights.js', './settings.js', './methods.js', './icons.js', './guide.js', './mascot.js',
+  './mascot/felice.webp', './mascot/sorpresa.webp', './mascot/triste.webp', './mascot/arrabbiata.webp',
   './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png',
 ];
 

@@ -91,6 +91,10 @@ function sortEvents() {
   state.events.sort((a, b) => new Date(a.at) - new Date(b.at));
 }
 
+// Annulla: fotografia dello stato prima di un'azione, ripristinabile dal toast
+export function snapshot() { return structuredClone(get()); }
+export function restore(snap) { state = snap; sortEvents(); save(); }
+
 export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 
 // opts: {planned, reminded}
