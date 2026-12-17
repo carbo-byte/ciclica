@@ -350,6 +350,9 @@ button.alert { font: inherit; color: inherit; }
 .cal-day .num { width: 38px; height: 38px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 16px; font-weight: 560; position: relative; z-index: 1; font-variant-numeric: tabular-nums; }
 .cal-day.other { opacity: .42; }
 .cal-day.today .num { font-weight: 800; color: var(--brand-ink); }
+.cal-day.today .num.bleed:not(.light), .cal-day.today .num.ovu { color: var(--on-color); font-weight: 800; }
+.cal-day.today .num.bleed.light { color: var(--period-ink); }
+.cal-day.today .num.fertile { color: var(--fertile-ink); }
 .cal-day.sel .num { box-shadow: 0 0 0 2px var(--deep); }
 .cal-day.sel .num.bleed, .cal-day.sel .num.ovu { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--deep); }
 .cal-day.in::before { content: ""; position: absolute; top: 3px; height: 38px; left: 0; right: 0; background: var(--method-soft); }
