@@ -29,7 +29,7 @@ const LINES = {
   periodPain: ['triste', ['Giornata pesante, lo so. Se il dolore non passa con gli antidolorifici, senti il medico.']],
   late: ['sorpresa', ['Il ciclo è in ritardo. Niente panico: qui sotto trovi cosa sapere.']],
   confirm: ['triste', ['Mi sa che un promemoria è passato senza conferma. L\'hai fatto?']],
-  overdue: ['arrabbiata', ['Ehi, era l\'ora di {action}! Fallo appena puoi.']],
+  overdue: ['arrabbiata', ['Ehi, sei in ritardo: {action} appena puoi!']],
   outOver: ['arrabbiata', ['L\'anello è fuori da troppo tempo! Leggi qui sotto cosa fare.']],
   pillLate: ['arrabbiata', ['La pillola di oggi manca all\'appello! Qui sotto trovi cosa fare.']],
 };

@@ -34,7 +34,8 @@ export function bleedEpisodes(days) {
 function ongoingBleed(state, today) {
   const eps = bleedEpisodes(state.days);
   const last = eps[eps.length - 1];
-  if (last && diffDays(last.end, today) <= 1 && last.start <= today) return last;
+  // In corso solo se oggi è segnato: un giorno non segnato dopo il ciclo non conta come mestruazioni
+  if (last && last.end === today) return last;
   return null;
 }
 

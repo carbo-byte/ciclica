@@ -35,7 +35,7 @@ export const GUIDE = {
       'Fuori più di 3 ore in settimana 1 o 2: rimettilo subito e usa il preservativo per 7 giorni.',
       'Settimana 1 con rapporti nei 7 giorni prima: senti medico o farmacista.',
       'Fuori più di 3 ore in settimana 3: metti subito un anello nuovo saltando la pausa, oppure fai la pausa e metti il nuovo entro 7 giorni da quando è uscito.',
-      'Pausa oltre 7 giorni: anello nuovo subito e preservativo per 7 giorni.',
+      'Anello nuovo messo in ritardo: entro 48 ore dalla fine della pausa non serve altro; oltre 48 ore (pausa di 9 giorni o più) mettilo subito e usa il preservativo per 7 giorni.',
       'Dentro fino a 4 settimane: va bene, poi pausa normale. Oltre: preservativo e senti il medico.',
     ],
     alarm: CHC_ALARM, less: CHC_LESS, contra: CHC_CONTRA,
@@ -138,8 +138,8 @@ export function advice(state, now = new Date()) {
         if (ring && weekOf(c.insertedAt, o.at) >= 3) continue;
         const u = addDays(o.back, 7); if (!until || u > until) { until = u; why = ring ? 'L\'anello è rimasto fuori troppo a lungo.' : 'Il cerotto è rimasto staccato troppo a lungo.'; }
       }
-      if (prev && prev.removedAt && !prev.swapped && c.insertedAt - prev.removedAt > cfg.breakDays * DAY_MS + 12 * HOUR) {
-        const u = addDays(c.insertedAt, 7); if (!until || u > until) { until = u; why = `La pausa è durata più di ${cfg.breakDays} giorni.`; }
+      if (prev && prev.removedAt && !prev.swapped && c.insertedAt - prev.removedAt >= cfg.breakDays * DAY_MS + 48 * HOUR) {
+        const u = addDays(c.insertedAt, 7); if (!until || u > until) { until = u; why = `Il nuovo ${ring ? 'anello' : 'cerotto'} è stato messo con 48 ore o più di ritardo.`; }
       }
       if (!ring && cfg.changeEvery) {
         let exp = new Date(c.insertedAt);
@@ -153,7 +153,12 @@ export function advice(state, now = new Date()) {
     if (until && until > now) out.push({ level: 'warn', ic: 'shield', title: `Preservativo fino a ${fmtDay(until)}`, text: why });
     if (s.kind === 'in' && ring && now - s.cycle.insertedAt > 28 * DAY_MS) out.push({ level: 'danger', ic: 'alert', title: 'Dentro da più di 4 settimane', text: 'La protezione può ridursi: preservativo e senti medico o farmacista prima del prossimo anello.' });
     if (s.kind === 'in' && !ring && s.urgency === 'danger') out.push({ level: 'danger', ic: 'alert', title: 'Cambio in ritardo di oltre 48 ore', text: 'Metti un cerotto nuovo: inizia un nuovo ciclo. Preservativo per 7 giorni.' });
-    if (s.kind === 'break' && now - s.removed > cfg.breakDays * DAY_MS) out.push({ level: 'danger', ic: 'alert', title: `Pausa oltre ${cfg.breakDays} giorni`, text: `Metti subito ${ring ? 'l\'anello' : 'il cerotto'} nuovo e usa il preservativo per 7 giorni. Rapporti durante la pausa: senti il medico.` });
+    if (s.kind === 'break') {
+      const lateMs = now - s.removed - cfg.breakDays * DAY_MS;
+      const what = ring ? 'l\'anello' : 'il cerotto';
+      if (lateMs >= 48 * HOUR) out.push({ level: 'danger', ic: 'alert', title: 'Pausa oltre 48 ore il previsto', text: `Metti subito ${what} nuovo e usa il preservativo per 7 giorni. Rapporti durante la pausa: senti il medico.` });
+      else if (lateMs > 0) out.push({ level: 'info', ic: 'clock', title: `Metti ${what} appena puoi`, text: 'Con meno di 48 ore di ritardo la protezione resta: non serve il preservativo.' });
+    }
   }
 
   if (m.kind === 'pill') {

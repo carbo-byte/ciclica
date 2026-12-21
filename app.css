@@ -276,6 +276,9 @@ button.alert { font: inherit; color: inherit; }
 .today-card h2 { font-size: 19px; font-weight: 780; letter-spacing: -.015em; }
 .tc-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 16px; }
 .tc-actions.one { grid-template-columns: 1fr; }
+.tc-ask { margin-top: 14px; padding: 14px; border-radius: 18px; background: var(--period-soft); }
+.tc-ask p { margin: 0; color: var(--text); }
+.tc-ask .tc-actions { margin-top: 12px; }
 
 /* ---------- Card scorrevoli "Per te" ---------- */
 .tips { display: flex; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; margin: 0 -20px; padding: 2px 20px 10px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }

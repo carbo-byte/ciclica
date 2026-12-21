@@ -219,6 +219,23 @@ function quickPeriod() {
   undoToast('Ciclo segnato oggi', snap, render, { luna: 'felice', ic: 'dropFill' });
 }
 
+// Ieri c'era il ciclo e oggi non c'è niente: chiedi se continua
+const BLEEDS = ['light', 'medium', 'heavy'];
+function askContinue(st) {
+  const k = todayKey(); const d = st.days[k] || {};
+  const y = (st.days[addKey(k, -1)] || {}).flow;
+  return BLEEDS.includes(y) && !d.flow && !d.ended ? y : null;
+}
+function answerContinue(yes, yFlow) {
+  const k = todayKey();
+  const snap = store.snapshot();
+  const cur = store.getDay(k);
+  store.setDay(k, yes ? { ...cur, flow: yFlow === 'heavy' ? 'medium' : yFlow, ended: null } : { ...cur, ended: true });
+  haptic();
+  render();
+  undoToast(yes ? 'Ciclo segnato oggi' : 'Ciclo finito ieri', snap, render, { luna: 'felice', ic: yes ? 'dropFill' : 'check' });
+}
+
 // Card "Come stai oggi?": cosa è registrato + azioni rapide (ciclo, diario)
 function todayCard(st) {
   const d = st.days[todayKey()] || {};
@@ -230,11 +247,17 @@ function todayCard(st) {
   if (d.pain) chips.push(T('sym-t', 'gauge', `Dolore ${d.pain}/10`));
   if (d.sex) chips.push(T('sex-t', d.sex === 'protected' ? 'shield' : 'heart', 'Rapporto'));
   const open = () => openDay(todayKey(), { onSaved: render });
+  const yAsk = askContinue(st);
   return h('section', { class: 'card today-card' },
     h('div', { class: 'tc-head' }, h('h2', {}, chips.length ? 'Oggi hai segnato' : 'Come stai oggi?'), chips.length ? h('button', { class: 'link small', onclick: open }, 'Modifica') : null),
     chips.length ? h('div', { class: 'loglines' }, chips) : h('p', { class: 'muted small' }, 'Umore, sintomi, dolore: bastano pochi tocchi.'),
-    h('div', { class: 'tc-actions' + (bleedingToday(st) ? ' one' : '') },
-      bleedingToday(st) ? null : h('button', { class: 'btn period', onclick: quickPeriod }, icon('dropFill'), 'Ciclo oggi'),
+    yAsk ? h('div', { class: 'tc-ask' },
+      h('p', {}, h('strong', {}, 'Il ciclo continua oggi?'), h('span', { class: 'muted small' }, ` Ieri: ${FLOW_LABEL[yAsk].toLowerCase()}.`)),
+      h('div', { class: 'tc-actions' },
+        h('button', { class: 'btn period', onclick: () => answerContinue(true, yAsk) }, icon('dropFill'), 'Continua'),
+        h('button', { class: 'btn secondary', onclick: () => answerContinue(false) }, icon('check'), 'È finito'))) : null,
+    h('div', { class: 'tc-actions' + (bleedingToday(st) || yAsk ? ' one' : '') },
+      bleedingToday(st) || yAsk ? null : h('button', { class: 'btn period', onclick: quickPeriod }, icon('dropFill'), 'Ciclo oggi'),
       h('button', { class: 'btn secondary', onclick: open }, icon(chips.length ? 'edit' : 'plus'), 'Diario')));
 }
 
@@ -424,7 +447,7 @@ function lunaKey(st, nb, adv) {
   if (m.kind === 'device') { const s = deviceStatus(st); if (s.kind === 'empty') return ['welcome']; if (s.next && s.kind !== 'out') next = { at: s.next.at, action: eventTitle(st, s.next.type === 'change-cycle' ? 'change' : s.next.type), late: s.urgency === 'late' || s.urgency === 'danger' }; }
   if (m.kind === 'pill') { const s = pillStatus(st); if (s.kind === 'empty') return ['welcome']; if (!s.active && s.nextPack) next = { at: s.nextPack, action: 'Inizia il nuovo blister', late: false }; }
   if (m.kind === 'interval') { const s = intervalStatus(st); if (s.kind === 'empty') return ['welcome']; }
-  if (next && next.late) return ['overdue', { Action: next.action }];
+  if (next && next.late) return ['overdue', { action: next.action.charAt(0).toLowerCase() + next.action.slice(1) }];
   const d = st.days[today] || {};
   const pain = Math.max(d.pain || 0, (st.days[addKey(today, -1)] || {}).pain || 0);
   if (nb.kind === 'ongoing') return pain >= 6 ? ['periodPain'] : nb.day === 1 ? ['periodDay1'] : ['period', { day: nb.day }];
